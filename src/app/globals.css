@@ -1,0 +1,71 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    /* Classic academic palette: warm paper, deep ink navy, one saffron accent */
+    --background: 40 33% 98%;
+    --foreground: 222 40% 14%;
+
+    --card: 0 0% 100%;
+    --card-foreground: 222 40% 14%;
+
+    --primary: 222 58% 24%;
+    --primary-foreground: 40 33% 98%;
+
+    --secondary: 220 24% 95%;
+    --secondary-foreground: 222 40% 14%;
+
+    --muted: 220 18% 94%;
+    --muted-foreground: 222 10% 42%;
+
+    --accent: 36 92% 52%;
+    --accent-foreground: 222 40% 14%;
+
+    --success: 152 52% 32%;
+    --success-foreground: 0 0% 100%;
+
+    --destructive: 0 62% 44%;
+    --destructive-foreground: 0 0% 100%;
+
+    --border: 220 16% 88%;
+    --input: 220 16% 84%;
+    --ring: 222 58% 34%;
+
+    --radius: 0.625rem;
+  }
+}
+
+@layer base {
+  * { @apply border-border; }
+  html { scroll-behavior: smooth; }
+  body {
+    @apply bg-background text-foreground antialiased;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  h1, h2, h3 {
+    @apply font-serif;
+    font-weight: 500;
+    letter-spacing: -0.015em;
+  }
+  ::selection { background: hsl(var(--accent) / 0.35); }
+}
+
+@layer utilities {
+  .text-balance { text-wrap: balance; }
+  .text-pretty  { text-wrap: pretty; }
+  .eyebrow {
+    @apply text-xs font-semibold uppercase tracking-[0.16em] text-primary/70 font-sans;
+  }
+  .paper-grid {
+    background-image:
+      linear-gradient(hsl(var(--border) / 0.55) 1px, transparent 1px),
+      linear-gradient(90deg, hsl(var(--border) / 0.55) 1px, transparent 1px);
+    background-size: 32px 32px;
+  }
+  .highlight {
+    background: linear-gradient(transparent 62%, hsl(var(--accent) / 0.45) 62%);
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "studybridge",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2025-08-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": {
+    "binding": "ASSETS",
+    "directory": ".open-next/assets"
+  },
+  // Public (non-secret) vars. Secrets go in via `npx wrangler secret put <NAME>`:
+  // DATABASE_URL, JWT_SECRET, ADMIN_PASSWORD, KHALTI_SECRET_KEY, ESEWA_SECRET_KEY,
+  // RESEND_API_KEY ...
+  "vars": {
+    "NEXT_PUBLIC_APP_NAME": "StudyBridge",
+    "NEXT_PUBLIC_APP_URL": "https://studybridge.example.com"
+  },
+  "observability": { "enabled": true }
+}
