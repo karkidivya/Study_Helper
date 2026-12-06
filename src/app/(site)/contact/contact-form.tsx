@@ -31,9 +31,9 @@ export function ContactForm() {
       <Field label="Topic" htmlFor="topic">
         <Select id="topic" name="topic" defaultValue="general">
           <option value="general">General question</option>
-          <option value="payment">Payment or refund</option>
-          <option value="dispute">Problem with a job</option>
-          <option value="helper">Becoming a helper</option>
+          <option value="pricing">A quote or price</option>
+          <option value="dispute">Problem with a session</option>
+          <option value="careers">Joining our tutor team</option>
           <option value="other">Something else</option>
         </Select>
       </Field>

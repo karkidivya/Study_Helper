@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
-import { Bell, ChevronDown, LayoutDashboard, LogOut, Menu, Settings, X, PenSquare, Search } from 'lucide-react';
+import { Bell, Briefcase, ChevronDown, LayoutDashboard, LogOut, Menu, Settings, X, PenSquare } from 'lucide-react';
 import { Logo } from './logo';
 import { Avatar } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
@@ -13,9 +13,10 @@ import { cn } from '@/lib/utils';
 export type HeaderUser = { name: string; role: 'student' | 'helper'; avatarUrl: string | null; unread: number } | null;
 
 const NAV = [
-  { href: '/experts', label: 'Find experts' },
-  { href: '/requests', label: 'Browse requests' },
+  { href: '/solved', label: 'Solved problems' },
+  { href: '/experts', label: 'Our tutors' },
   { href: '/subjects', label: 'Subjects' },
+  { href: '/pricing', label: 'Pricing' },
   { href: '/how-it-works', label: 'How it works' },
 ];
 
@@ -49,8 +50,8 @@ export function Header({ user }: { user: HeaderUser }) {
 
   const cta =
     user?.role === 'helper'
-      ? { href: '/requests', label: 'Find work', icon: Search }
-      : { href: '/post', label: 'Post a request', icon: PenSquare };
+      ? { href: '/dashboard/contracts', label: 'My jobs', icon: Briefcase }
+      : { href: '/post', label: 'Get a quote', icon: PenSquare };
 
   return (
     <header
@@ -113,7 +114,7 @@ export function Header({ user }: { user: HeaderUser }) {
                   <div role="menu" className="absolute right-0 mt-2 w-56 overflow-hidden rounded-xl border bg-card shadow-lift animate-fade-up">
                     <div className="border-b px-4 py-3">
                       <p className="truncate text-sm font-semibold">{user.name}</p>
-                      <p className="text-xs capitalize text-muted-foreground">{user.role} account</p>
+                      <p className="text-xs text-muted-foreground">{user.role === 'helper' ? 'Tutor' : 'Student'} account</p>
                     </div>
                     <div className="p-1.5 text-sm">
                       <MenuLink href="/dashboard" icon={LayoutDashboard}>Dashboard</MenuLink>
@@ -131,13 +132,10 @@ export function Header({ user }: { user: HeaderUser }) {
           ) : (
             <>
               <Link href="/login" className="hidden sm:inline-flex px-3 py-2 text-sm font-medium text-foreground/80 hover:text-foreground">
-                Log in
+                Sign in
               </Link>
-              <Button asChild variant="outline" size="sm" className="hidden md:inline-flex h-9">
-                <Link href="/become-a-helper">Become a helper</Link>
-              </Button>
               <Button asChild variant="accent" size="sm" className="h-9 px-4">
-                <Link href="/post">Get help</Link>
+                <Link href="/post">Get a quote</Link>
               </Button>
             </>
           )}
@@ -162,8 +160,8 @@ export function Header({ user }: { user: HeaderUser }) {
             ))}
             {!user && (
               <div className="mt-3 grid grid-cols-2 gap-2 border-t pt-4">
-                <Button asChild variant="outline"><Link href="/login">Log in</Link></Button>
-                <Button asChild><Link href="/signup">Sign up</Link></Button>
+                <Button asChild variant="outline"><Link href="/login">Sign in</Link></Button>
+                <Button asChild><Link href="/post">Get a quote</Link></Button>
               </div>
             )}
           </nav>

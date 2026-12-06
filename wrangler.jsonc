@@ -9,7 +9,7 @@
     "directory": ".open-next/assets"
   },
   // Public (non-secret) vars. Secrets go in via `npx wrangler secret put <NAME>`:
-  // DATABASE_URL, JWT_SECRET, ADMIN_PASSWORD, KHALTI_SECRET_KEY, ESEWA_SECRET_KEY,
+  // DATABASE_URL, JWT_SECRET, ADMIN_PASSWORD, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET,
   // RESEND_API_KEY ...
   "vars": {
     "NEXT_PUBLIC_APP_NAME": "StudyBridge",

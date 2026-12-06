@@ -28,7 +28,7 @@ export default async function AdminUsers({ searchParams }: { searchParams: Promi
               <p className="font-medium">{u.name}</p>
               <p className="text-xs text-muted-foreground">{u.email} · joined {formatDate(u.createdAt)}</p>
             </div>
-            <Badge tone={u.role === 'helper' ? 'primary' : 'default'}>{u.role}{u.role === 'helper' ? ` · ${u.helperStatus}` : ''}</Badge>
+            <Badge tone={u.role === 'helper' ? 'primary' : 'default'}>{u.role === 'helper' ? 'tutor' : 'student'}</Badge>
             {u.isSuspended && <Badge tone="destructive">Suspended</Badge>}
             <form action={toggleSuspend}><input type="hidden" name="id" value={u.id} /><SubmitButton size="sm" variant="ghost">{u.isSuspended ? 'Reinstate' : 'Suspend'}</SubmitButton></form>
           </li>

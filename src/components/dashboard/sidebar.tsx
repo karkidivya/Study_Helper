@@ -2,23 +2,20 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Bell, Briefcase, FileStack, LayoutDashboard, Search, Send, Settings, Wallet, PenSquare } from 'lucide-react';
+import { Bell, Briefcase, FileStack, LayoutDashboard, Settings, PenSquare } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 const STUDENT = [
   { href: '/dashboard', label: 'Overview', icon: LayoutDashboard },
   { href: '/dashboard/requests', label: 'My requests', icon: FileStack },
-  { href: '/dashboard/contracts', label: 'Hired helpers', icon: Briefcase },
+  { href: '/dashboard/contracts', label: 'My sessions', icon: Briefcase },
   { href: '/dashboard/notifications', label: 'Notifications', icon: Bell },
   { href: '/dashboard/settings', label: 'Settings', icon: Settings },
 ];
 
 const HELPER = [
   { href: '/dashboard', label: 'Overview', icon: LayoutDashboard },
-  { href: '/requests', label: 'Find work', icon: Search },
-  { href: '/dashboard/offers', label: 'My offers', icon: Send },
   { href: '/dashboard/contracts', label: 'My jobs', icon: Briefcase },
-  { href: '/dashboard/earnings', label: 'Earnings', icon: Wallet },
   { href: '/dashboard/notifications', label: 'Notifications', icon: Bell },
   { href: '/dashboard/settings', label: 'Profile & settings', icon: Settings },
 ];

@@ -2,14 +2,15 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { BadgeCheck, BookOpen, Briefcase, FileStack, Inbox, LayoutDashboard, Users } from 'lucide-react';
+import { BookCheck, BookOpen, Briefcase, FileStack, GraduationCap, Inbox, LayoutDashboard, Users } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 const NAV = [
   { href: '/admin', label: 'Overview', icon: LayoutDashboard },
-  { href: '/admin/helpers', label: 'Verification', icon: BadgeCheck },
-  { href: '/admin/contracts', label: 'Contracts & payouts', icon: Briefcase },
-  { href: '/admin/requests', label: 'Requests', icon: FileStack },
+  { href: '/admin/requests', label: 'Requests & quotes', icon: FileStack },
+  { href: '/admin/contracts', label: 'Engagements', icon: Briefcase },
+  { href: '/admin/problems', label: 'Solved problems', icon: BookCheck },
+  { href: '/admin/tutors', label: 'Tutors', icon: GraduationCap },
   { href: '/admin/users', label: 'Users', icon: Users },
   { href: '/admin/subjects', label: 'Subjects', icon: BookOpen },
   { href: '/admin/inquiries', label: 'Inquiries', icon: Inbox },

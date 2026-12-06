@@ -16,7 +16,7 @@ export function Stars({ value, size = 14, className }: { value: number; size?: n
 }
 
 export function RatingInline({ avg, count }: { avg: number; count: number }) {
-  if (!count) return <span className="text-xs text-muted-foreground">New helper</span>;
+  if (!count) return <span className="text-xs text-muted-foreground">New tutor</span>;
   return (
     <span className="inline-flex items-center gap-1 text-sm">
       <Star className="h-4 w-4 fill-accent text-accent" />

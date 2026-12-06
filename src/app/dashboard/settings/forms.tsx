@@ -1,15 +1,17 @@
 'use client';
 
 import { useActionState, useEffect, useState } from 'react';
-import { AlertCircle, Send } from 'lucide-react';
+import { AlertCircle } from 'lucide-react';
 import { toast } from 'sonner';
-import { changePasswordAction, updateProfileAction } from '@/lib/actions/profile';
+import { updateProfileAction } from '@/lib/actions/profile';
 import { Input, Textarea } from '@/components/ui/input';
+import { Select } from '@/components/ui/select';
 import { Field } from '@/components/ui/field';
 import { SubmitButton } from '@/components/ui/submit-button';
 import { Avatar } from '@/components/ui/avatar';
 import { cn } from '@/lib/utils';
 import type { FormState } from '@/lib/actions/auth';
+import { COUNTRIES, CURRENCIES, CURRENCY_CODES } from '@/lib/constants';
 
 type Profile = {
   name: string;
@@ -17,12 +19,13 @@ type Profile = {
   institution: string | null;
   avatarUrl: string | null;
   role: 'student' | 'helper';
-  helperStatus: 'none' | 'pending' | 'approved' | 'rejected';
+  country: string | null;
+  currency: string;
+  timezone: string | null;
   headline: string | null;
   bio: string | null;
   education: string | null;
   yearsExperience: number | null;
-  hourlyRate: number | null;
   languages: string | null;
 };
 
@@ -49,11 +52,17 @@ export function ProfileForm({
   const [avatar, setAvatar] = useState(profile.avatarUrl ?? '');
   const [bio, setBio] = useState(profile.bio ?? '');
   const helper = profile.role === 'helper';
-  const canSubmit = helper && profile.helperStatus !== 'approved' && profile.helperStatus !== 'pending';
+  const [timezone, setTimezone] = useState(profile.timezone ?? '');
+  useEffect(() => {
+    // Keep the stored time zone in step with the browser (e.g. after moving country).
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setTimezone(Intl.DateTimeFormat().resolvedOptions().timeZone ?? profile.timezone ?? '');
+  }, [profile.timezone]);
   const groups = subjects.reduce<Record<string, typeof subjects>>((a, s) => ((a[s.group] ??= []).push(s), a), {});
 
   return (
     <form action={action} className="space-y-6" noValidate>
+      <input type="hidden" name="timezone" value={timezone} />
       {state?.error && (
         <p className="flex items-center gap-2 rounded-xl border border-destructive/25 bg-destructive/5 px-4 py-3 text-sm text-destructive">
           <AlertCircle className="h-4 w-4" /> {state.error}
@@ -70,18 +79,34 @@ export function ProfileForm({
           <Field label="Full name" htmlFor="name" error={e.name}>
             <Input id="name" name="name" defaultValue={profile.name} />
           </Field>
-          <Field label={helper ? 'Payout number (eSewa / Khalti)' : 'Mobile number'} htmlFor="phone" error={e.phone} hint={helper ? 'Approved earnings are sent here.' : 'Optional — used for payment receipts.'}>
-            <Input id="phone" name="phone" inputMode="tel" defaultValue={profile.phone ?? ''} placeholder="98XXXXXXXX" />
+          <Field label="Phone (optional)" htmlFor="phone" error={e.phone} hint="Include your country code. Only our team sees this.">
+            <Input id="phone" name="phone" inputMode="tel" defaultValue={profile.phone ?? ''} placeholder="+61 4xx xxx xxx" />
           </Field>
         </div>
-        <Field label={helper ? 'Institution / organisation' : 'School / college / university'} htmlFor="institution" error={e.institution}>
-          <Input id="institution" name="institution" defaultValue={profile.institution ?? ''} placeholder="e.g. Tribhuvan University" />
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Country" htmlFor="country" error={e.country}>
+            <Select id="country" name="country" defaultValue={profile.country ?? ''}>
+              <option value="">—</option>
+              {COUNTRIES.map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}
+            </Select>
+          </Field>
+          {!helper && (
+            <Field label="Currency for quotes" htmlFor="currency" error={e.currency}>
+              <Select id="currency" name="currency" defaultValue={profile.currency}>
+                {CURRENCY_CODES.map((c) => <option key={c} value={c}>{c} — {CURRENCIES[c].label}</option>)}
+              </Select>
+            </Field>
+          )}
+        </div>
+        <Field label={helper ? 'Institution / organisation' : 'University or school'} htmlFor="institution" error={e.institution}>
+          <Input id="institution" name="institution" defaultValue={profile.institution ?? ''} placeholder={helper ? 'e.g. Kathmandu University' : 'e.g. University of Melbourne'} />
         </Field>
+        {timezone && <p className="text-xs text-muted-foreground">Times are shown in {timezone}.</p>}
       </Card>
 
       {helper && (
         <>
-          <Card title="Expert profile" description="This is what students see when comparing offers.">
+          <Card title="Tutor profile" description="Shown on your public profile and to students you’re assigned to.">
             <Field label="Headline" htmlFor="headline" error={e.headline} hint="e.g. “PhD in Chemistry · 8 years teaching organic chemistry”">
               <Input id="headline" name="headline" defaultValue={profile.headline ?? ''} maxLength={100} />
             </Field>
@@ -90,16 +115,13 @@ export function ProfileForm({
             </Field>
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label="Highest qualification" htmlFor="education" error={e.education}>
-                <Input id="education" name="education" defaultValue={profile.education ?? ''} placeholder="MSc Physics, Tribhuvan University" />
+                <Input id="education" name="education" defaultValue={profile.education ?? ''} placeholder="MSc Physics" />
               </Field>
               <Field label="Languages" htmlFor="languages" error={e.languages}>
-                <Input id="languages" name="languages" defaultValue={profile.languages ?? ''} placeholder="English, Nepali" />
+                <Input id="languages" name="languages" defaultValue={profile.languages ?? ''} placeholder="English, Hindi" />
               </Field>
               <Field label="Years of teaching experience" htmlFor="yearsExperience" error={e.yearsExperience}>
                 <Input id="yearsExperience" name="yearsExperience" type="number" min={0} defaultValue={profile.yearsExperience ?? 0} />
-              </Field>
-              <Field label="Guide hourly rate (Rs)" htmlFor="hourlyRate" error={e.hourlyRate} hint="Shown on your profile; you set prices per offer.">
-                <Input id="hourlyRate" name="hourlyRate" type="number" min={200} defaultValue={profile.hourlyRate ? profile.hourlyRate / 100 : ''} />
               </Field>
             </div>
           </Card>
@@ -139,31 +161,8 @@ export function ProfileForm({
       )}
 
       <div className="flex flex-wrap justify-end gap-3">
-        <SubmitButton name="intent" value="save" variant={canSubmit ? 'outline' : 'default'} pendingText="Saving…">Save changes</SubmitButton>
-        {canSubmit && (
-          <SubmitButton name="intent" value="submit" variant="accent" pendingText="Submitting…">
-            <Send className="h-4 w-4" /> Save & submit for verification
-          </SubmitButton>
-        )}
+        <SubmitButton pendingText="Saving…">Save changes</SubmitButton>
       </div>
-    </form>
-  );
-}
-
-export function PasswordForm() {
-  const [state, action] = useActionState(changePasswordAction, undefined);
-  useToast(state);
-  const e = state?.fieldErrors ?? {};
-  return (
-    <form action={action} className="space-y-4" noValidate>
-      <Card title="Change password">
-        <div className="grid gap-4 sm:grid-cols-3">
-          <Field label="Current password" htmlFor="current" error={e.current}><Input id="current" name="current" type="password" autoComplete="current-password" /></Field>
-          <Field label="New password" htmlFor="next" error={e.next}><Input id="next" name="next" type="password" autoComplete="new-password" /></Field>
-          <Field label="Confirm new password" htmlFor="confirm" error={e.confirm}><Input id="confirm" name="confirm" type="password" autoComplete="new-password" /></Field>
-        </div>
-        <div className="flex justify-end"><SubmitButton variant="outline" pendingText="Updating…">Update password</SubmitButton></div>
-      </Card>
     </form>
   );
 }

@@ -35,7 +35,7 @@ export default async function NotificationsPage() {
         )}
       />
       {items.length === 0 ? (
-        <EmptyState icon={Bell} title="No notifications yet" body="Offers, messages and payment updates will show up here." />
+        <EmptyState icon={Bell} title="No notifications yet" body="Quotes, messages and session updates will show up here." />
       ) : (
         <ul className="divide-y overflow-hidden rounded-xl border bg-card shadow-soft">
           {items.map((n) => (

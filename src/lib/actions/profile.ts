@@ -5,8 +5,8 @@ import { eq } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { db } from '@/lib/db';
 import { helperSubjects, inquiries, users } from '@/lib/db/schema';
-import { getCurrentUser, hashPassword, verifyPassword } from '@/lib/auth';
-import { toPaisa } from '@/lib/utils';
+import { getCurrentUser } from '@/lib/auth';
+import { COUNTRIES, CURRENCY_CODES, type CurrencyCode } from '@/lib/constants';
 import type { FormState } from './auth';
 
 function fieldErrors(err: z.ZodError) {
@@ -28,10 +28,17 @@ const ProfileSchema = z.object({
   phone: z
     .string()
     .trim()
-    .regex(/^(\+?977)?\s?9\d{9}$|^$/, 'Enter a valid Nepali mobile number (98XXXXXXXX)')
+    .regex(/^\+?[0-9][0-9\s()-]{6,19}$|^$/, 'Enter a valid phone number, including the country code')
     .optional()
     .transform((v) => v || null),
   institution: optional(120),
+  country: z
+    .string()
+    .optional()
+    .refine((c) => !c || COUNTRIES.some((x) => x.name === c), 'Choose your country')
+    .transform((v) => v || null),
+  currency: z.enum(CURRENCY_CODES as [CurrencyCode, ...CurrencyCode[]]).optional(),
+  timezone: z.string().max(64).optional().transform((v) => v || null),
   avatarUrl: z
     .string()
     .trim()
@@ -46,7 +53,6 @@ const HelperSchema = z.object({
   bio: z.string().trim().min(80, 'Tell students about yourself (80+ characters)').max(3000),
   education: z.string().trim().min(5, 'Add your highest qualification').max(200),
   yearsExperience: z.coerce.number().int().min(0).max(60),
-  hourlyRate: z.coerce.number().min(200, 'Minimum Rs 200/hr').max(50000),
   languages: optional(120),
   subjectIds: z.array(z.string().uuid()).min(1, 'Choose at least one subject').max(8, 'Choose up to 8 subjects'),
 });
@@ -62,9 +68,6 @@ export async function updateProfileAction(_prev: FormState, formData: FormData):
     const raw = { ...Object.fromEntries(formData), subjectIds: formData.getAll('subjectIds') };
     const h = HelperSchema.safeParse(raw);
     if (!h.success) return { fieldErrors: fieldErrors(h.error), error: 'Please fix the highlighted fields.' };
-    const submit = formData.get('intent') === 'submit';
-    if (submit && !base.data.phone) return { fieldErrors: { phone: 'Add your eSewa/Khalti number for payouts' }, error: 'A payout number is required.' };
-
     await db
       .update(users)
       .set({
@@ -73,10 +76,7 @@ export async function updateProfileAction(_prev: FormState, formData: FormData):
         bio: h.data.bio,
         education: h.data.education,
         yearsExperience: h.data.yearsExperience,
-        hourlyRate: toPaisa(h.data.hourlyRate),
         languages: h.data.languages,
-        // Submitting (or re-submitting after rejection) puts the profile in the review queue.
-        ...(submit && user.helperStatus !== 'approved' ? { helperStatus: 'pending' as const } : {}),
         updatedAt: new Date(),
       })
       .where(eq(users.id, user.id));
@@ -84,10 +84,7 @@ export async function updateProfileAction(_prev: FormState, formData: FormData):
     await db.insert(helperSubjects).values(h.data.subjectIds.map((subjectId) => ({ helperId: user.id, subjectId })));
     revalidatePath('/dashboard', 'layout');
     revalidatePath(`/experts/${user.id}`);
-    return {
-      ok: true,
-      message: submit && user.helperStatus !== 'approved' ? 'Submitted for verification! We’ll review it within 24 hours.' : 'Profile saved.',
-    };
+    return { ok: true, message: 'Profile saved.' };
   }
 
   await db.update(users).set({ ...base.data, updatedAt: new Date() }).where(eq(users.id, user.id));
@@ -95,28 +92,10 @@ export async function updateProfileAction(_prev: FormState, formData: FormData):
   return { ok: true, message: 'Profile saved.' };
 }
 
-const PasswordSchema = z
-  .object({
-    current: z.string().min(1, 'Enter your current password'),
-    next: z.string().min(8, 'Use at least 8 characters').max(100),
-    confirm: z.string(),
-  })
-  .refine((d) => d.next === d.confirm, { path: ['confirm'], message: 'Passwords don’t match' });
-
-export async function changePasswordAction(_prev: FormState, formData: FormData): Promise<FormState> {
-  const user = await getCurrentUser();
-  if (!user) return { error: 'Please log in.' };
-  const p = PasswordSchema.safeParse(Object.fromEntries(formData));
-  if (!p.success) return { fieldErrors: fieldErrors(p.error) };
-  if (!(await verifyPassword(p.data.current, user.passwordHash))) return { fieldErrors: { current: 'Current password is incorrect' } };
-  await db.update(users).set({ passwordHash: await hashPassword(p.data.next), updatedAt: new Date() }).where(eq(users.id, user.id));
-  return { ok: true, message: 'Password updated.' };
-}
-
 const ContactSchema = z.object({
   name: z.string().trim().min(2, 'Enter your name').max(80),
   email: z.string().trim().email('Enter a valid email'),
-  topic: z.enum(['general', 'payment', 'dispute', 'helper', 'other']),
+  topic: z.enum(['general', 'pricing', 'dispute', 'careers', 'other']),
   message: z.string().trim().min(20, 'Tell us a little more (20+ characters)').max(3000),
   website: z.string().max(0).optional(), // honeypot
 });

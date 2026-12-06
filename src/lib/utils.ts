@@ -6,21 +6,26 @@ export function cn(...inputs: ClassValue[]) {
 }
 
 export const APP_NAME = process.env.NEXT_PUBLIC_APP_NAME || 'StudyBridge';
-export const APP_URL = (process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000').replace(/\/$/, '');
+export const APP_URL = (process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3007').replace(/\/$/, '');
 export const SUPPORT_EMAIL = process.env.NEXT_PUBLIC_SUPPORT_EMAIL || 'support@studybridge.example';
 
-/** Money is stored in paisa (NPR × 100), as in nepal-shop. */
-export function formatPrice(paisa: number): string {
-  return `Rs ${(paisa / 100).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
+/**
+ * Money is stored in minor units (cents / pence) alongside an ISO currency code.
+ * Symbols disambiguate dollars: $ (USD), A$, NZ$, plus £ and €.
+ * Whole amounts are shown without decimals.
+ */
+export function formatPrice(minor: number, currency: string = 'USD'): string {
+  const whole = minor % 100 === 0;
+  return new Intl.NumberFormat('en', {
+    style: 'currency',
+    currency,
+    minimumFractionDigits: whole ? 0 : 2,
+    maximumFractionDigits: 2,
+  }).format(minor / 100);
 }
-export const toPaisa = (rupees: number) => Math.round(rupees * 100);
-export const fromPaisa = (paisa: number) => paisa / 100;
 
-export function feePercent(): number {
-  const n = Number(process.env.PLATFORM_FEE_PERCENT ?? 10);
-  return Number.isFinite(n) && n >= 0 ? n : 10;
-}
-export const serviceFeeFor = (amount: number) => Math.round((amount * feePercent()) / 100);
+export const toMinor = (units: number) => Math.round(units * 100);
+export const fromMinor = (minor: number) => minor / 100;
 
 export function slugify(text: string): string {
   return text
@@ -91,18 +96,19 @@ export function isWithinHours(date: Date | string, hours: number): boolean {
   return new Date(date).getTime() - Date.now() < hours * 3_600_000;
 }
 
-/** Unique per-attempt suffix for gateway transaction ids. */
-export function attemptSuffix(): string {
-  return Date.now().toString(36);
-}
-
-export function formatDate(date: Date | string, withTime = false): string {
-  return new Date(date).toLocaleString('en-GB', {
+/** Formats in the viewer's time zone when known (users.timezone), else the server's. */
+export function formatDate(date: Date | string, withTime = false, timeZone?: string | null): string {
+  const opts: Intl.DateTimeFormatOptions = {
     day: 'numeric',
     month: 'short',
     year: 'numeric',
-    ...(withTime ? { hour: '2-digit', minute: '2-digit' } : {}),
-  });
+    ...(withTime ? { hour: '2-digit', minute: '2-digit', timeZoneName: 'short' } : {}),
+  };
+  try {
+    return new Date(date).toLocaleString('en-GB', { ...opts, ...(timeZone ? { timeZone } : {}) });
+  } catch {
+    return new Date(date).toLocaleString('en-GB', opts); // unknown time zone name
+  }
 }
 
 export function plural(n: number, word: string, pluralWord = `${word}s`) {

@@ -9,7 +9,7 @@ import { getUserContracts } from '@/lib/dashboard-queries';
 import { cn } from '@/lib/utils';
 
 const TABS = [
-  { key: 'active', label: 'Active', statuses: ['awaiting_payment', 'active', 'delivered', 'revision', 'disputed'] },
+  { key: 'active', label: 'Active', statuses: ['awaiting_tutor', 'active', 'delivered', 'revision', 'disputed'] },
   { key: 'completed', label: 'Completed', statuses: ['completed'] },
   { key: 'all', label: 'All', statuses: [] },
 ] as const;
@@ -24,7 +24,7 @@ export default async function ContractsPage({ searchParams }: { searchParams: Pr
 
   return (
     <>
-      <PageHeader title={helper ? 'My jobs' : 'Hired helpers'} description={helper ? 'Jobs you’ve been hired for.' : 'Helpers you’ve hired, and the work in progress.'} />
+      <PageHeader title={helper ? 'My jobs' : 'My sessions'} description={helper ? 'Jobs our team has assigned to you.' : 'Requests with an agreed price, and your work with your tutor.'} />
       <div className="mb-4 flex gap-1 rounded-lg border bg-card p-1 shadow-soft w-fit">
         {TABS.map((t) => {
           const n = t.statuses.length ? all.filter((c) => (t.statuses as readonly string[]).includes(c.status)).length : all.length;
@@ -40,13 +40,13 @@ export default async function ContractsPage({ searchParams }: { searchParams: Pr
         })}
       </div>
       {rows.length ? (
-        <div className="divide-y overflow-hidden rounded-xl border bg-card shadow-soft">{rows.map((c) => <ContractRow key={c.id} c={c} />)}</div>
+        <div className="divide-y overflow-hidden rounded-xl border bg-card shadow-soft">{rows.map((c) => <ContractRow key={c.id} c={c} hidePrice={helper} />)}</div>
       ) : (
         <EmptyState
           icon={Briefcase}
           title={current.key === 'completed' ? 'Nothing completed yet' : 'No jobs here'}
-          body={helper ? 'Send offers on open requests to get hired.' : 'Post a request and hire an expert to get started.'}
-          action={<Button asChild><Link href={helper ? '/requests' : '/post'}>{helper ? 'Find work' : 'Post a request'}</Link></Button>}
+          body={helper ? 'Jobs appear here when our team assigns you to a student.' : 'Accept a quote and your session appears here.'}
+          action={helper ? undefined : <Button asChild><Link href="/post">Get a quote</Link></Button>}
         />
       )}
     </>

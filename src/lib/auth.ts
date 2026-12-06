@@ -4,7 +4,6 @@ import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { cache } from 'react';
 import { eq } from 'drizzle-orm';
-import bcrypt from 'bcryptjs';
 import { db } from '@/lib/db';
 import { users, type User } from '@/lib/db/schema';
 
@@ -23,10 +22,49 @@ const cookieOpts = {
   path: '/',
 };
 
-/* ───────── Passwords ───────── */
+/** Only allow same-site relative redirects. */
+export function safeNext(next: unknown, fallback = '/dashboard') {
+  const s = typeof next === 'string' ? next : '';
+  return s.startsWith('/') && !s.startsWith('//') && !s.startsWith('/\\') ? s : fallback;
+}
 
-export const hashPassword = (pw: string) => bcrypt.hash(pw, 10);
-export const verifyPassword = (pw: string, hash: string) => bcrypt.compare(pw, hash);
+/* ───────── Google sign-in: short-lived OAuth state cookie ───────── */
+
+const OAUTH_COOKIE = 'sb_oauth';
+type OAuthState = { state: string; verifier: string; nonce: string; next: string };
+
+export async function setOAuthState(s: OAuthState) {
+  const token = await new SignJWT({ ...s, kind: 'oauth' })
+    .setProtectedHeader({ alg: 'HS256' })
+    .setIssuedAt()
+    .setExpirationTime('10m')
+    .sign(SECRET);
+  (await cookies()).set(OAUTH_COOKIE, token, { ...cookieOpts, maxAge: 600 });
+}
+
+/** Reads and clears the OAuth state cookie. */
+export async function takeOAuthState(): Promise<OAuthState | null> {
+  const jar = await cookies();
+  const token = jar.get(OAUTH_COOKIE)?.value;
+  jar.delete(OAUTH_COOKIE);
+  if (!token) return null;
+  try {
+    const { payload } = await jwtVerify(token, SECRET);
+    if (payload.kind !== 'oauth') return null;
+    const { state, verifier, nonce, next } = payload as unknown as OAuthState;
+    return { state, verifier, nonce, next };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * One-click sign-in to the seeded @demo.test accounts, for local development
+ * and demos without Google keys. Never on in production unless AUTH_DEMO=true.
+ */
+export function demoLoginEnabled() {
+  return process.env.AUTH_DEMO === 'true' || process.env.NODE_ENV !== 'production';
+}
 
 /* ───────── User sessions ───────── */
 
@@ -58,10 +96,14 @@ export const getCurrentUser = cache(async (): Promise<User | null> => {
   }
 });
 
-/** Server-side guard: redirects to /login (with a return path) when signed out. */
+/**
+ * Server-side guard: redirects to /login (with a return path) when signed out,
+ * and to /welcome until the user has finished onboarding.
+ */
 export async function requireUser(next = '/dashboard'): Promise<User> {
   const user = await getCurrentUser();
   if (!user) redirect(`/login?next=${encodeURIComponent(next)}`);
+  if (!user.termsAcceptedAt) redirect(`/welcome?next=${encodeURIComponent(next)}`);
   return user;
 }
 

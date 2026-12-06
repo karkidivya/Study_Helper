@@ -1,9 +1,8 @@
 import Link from 'next/link';
-import { BadgeCheck, Briefcase, GraduationCap } from 'lucide-react';
+import { BadgeCheck, Briefcase, GraduationCap, HandCoins } from 'lucide-react';
 import { Avatar } from '@/components/ui/avatar';
 import { RatingInline } from '@/components/ui/stars';
 import type { HelperCard as H } from '@/lib/queries';
-import { formatPrice } from '@/lib/utils';
 
 export function HelperCard({ h }: { h: H }) {
   return (
@@ -30,22 +29,25 @@ export function HelperCard({ h }: { h: H }) {
         {h.subjects.length > 3 && <span className="px-1 text-xs text-muted-foreground">+{h.subjects.length - 3}</span>}
       </div>
       {h.education && (
-        <p className="mt-3 flex items-center gap-1.5 text-xs text-muted-foreground">
-          <GraduationCap className="h-3.5 w-3.5" /> <span className="truncate">{h.education}</span>
+        <p className="mt-3 flex items-start gap-1.5 text-xs text-muted-foreground">
+          <GraduationCap className="mt-px h-3.5 w-3.5 shrink-0" />
+          <span className="line-clamp-2">{h.education}{h.institution ? ` · ${h.institution}` : ''}</span>
         </p>
       )}
+      <p className="mt-1.5 flex items-center gap-1.5 text-xs text-muted-foreground">
+        <HandCoins className="h-3.5 w-3.5" /> Price: <b className="font-semibold text-foreground">Negotiable</b>
+      </p>
       <div className="mt-auto flex items-center justify-between border-t pt-4 mt-4">
         <div className="flex flex-col gap-0.5">
           <RatingInline avg={h.ratingAvg} count={h.ratingCount} />
           <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
-            <Briefcase className="h-3 w-3" /> {h.completedCount} jobs completed
+            <Briefcase className="h-3 w-3" /> {h.completedCount} sessions completed
           </span>
         </div>
-        {h.hourlyRate ? (
-          <p className="text-right">
-            <span className="block text-[11px] uppercase tracking-wide text-muted-foreground">from</span>
-            <span className="font-semibold">{formatPrice(h.hourlyRate)}</span>
-            <span className="text-xs text-muted-foreground">/hr</span>
+        {h.yearsExperience ? (
+          <p className="text-right text-xs text-muted-foreground">
+            <span className="block font-serif text-lg leading-none text-primary">{h.yearsExperience}+</span>
+            yrs teaching
           </p>
         ) : null}
       </div>

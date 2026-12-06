@@ -1,48 +1,47 @@
 import Link from 'next/link';
 import { desc, eq } from 'drizzle-orm';
-import { AlertTriangle, ArrowRight, Bell, Briefcase, CheckCircle2, Clock, FileStack, MessageSquareText, PenSquare, Search, ShieldCheck, Star, Wallet } from 'lucide-react';
+import { AlertTriangle, ArrowRight, Bell, Briefcase, CheckCircle2, Clock, FileStack, MessageSquareText, PenSquare, Star, UserRoundCog } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { ContractRow } from '@/components/dashboard/contract-row';
 import { requireUser } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { notifications } from '@/lib/db/schema';
-import { getHelperEarnings, getHelperOffers, getStudentRequests, getUserContracts } from '@/lib/dashboard-queries';
-import { formatPrice, isWithinHours, timeAgo, firstName } from '@/lib/utils';
+import { getStudentRequests, getUserContracts } from '@/lib/dashboard-queries';
+import { NEGOTIATING, OPEN_CONTRACT } from '@/lib/constants';
+import { isWithinHours, timeAgo, firstName } from '@/lib/utils';
 
 export default async function DashboardHome() {
   const user = await requireUser();
   const first = firstName(user.name);
-  const hour = new Date().getUTCHours() + 5.75; // Nepal time
-  const greeting = hour % 24 < 12 ? 'Good morning' : hour % 24 < 17 ? 'Good afternoon' : 'Good evening';
+  const greeting = greet(user.timezone);
 
   const [contracts, recent] = await Promise.all([
     getUserContracts(user.id, user.role),
     db.select().from(notifications).where(eq(notifications.userId, user.id)).orderBy(desc(notifications.createdAt)).limit(5),
   ]);
-  const active = contracts.filter((c) => ['awaiting_payment', 'active', 'delivered', 'revision', 'disputed'].includes(c.status));
+  const active = contracts.filter((c) => OPEN_CONTRACT.includes(c.status));
 
   if (user.role === 'student') {
     const reqs = await getStudentRequests(user.id);
-    const open = reqs.filter((r) => r.status === 'open');
+    const pricing = reqs.filter((r) => NEGOTIATING.includes(r.status));
     const attention = [
-      ...contracts.filter((c) => c.status === 'awaiting_payment').map((c) => ({ href: `/dashboard/contracts/${c.id}/pay`, icon: Wallet, text: `Complete payment to start “${c.title}”` })),
-      ...contracts.filter((c) => c.status === 'delivered').map((c) => ({ href: `/dashboard/contracts/${c.id}`, icon: CheckCircle2, text: `${c.otherName} delivered “${c.title}” — review it` })),
-      ...open.filter((r) => r.offerCount > 0).map((r) => ({ href: `/requests/${r.id}#offers`, icon: MessageSquareText, text: `${r.offerCount} offer(s) waiting on “${r.title}”` })),
+      ...reqs.filter((r) => r.status === 'quoted').map((r) => ({ href: `/dashboard/requests/${r.id}`, icon: MessageSquareText, text: `Your quote for “${r.title}” is ready` })),
+      ...contracts.filter((c) => c.status === 'delivered').map((c) => ({ href: `/dashboard/contracts/${c.id}`, icon: CheckCircle2, text: `${c.otherName ?? 'Your tutor'} shared work on “${c.title}” — take a look` })),
     ];
     return (
       <div className="space-y-6">
         <Greeting greeting={greeting} name={first} sub="Here’s what’s happening with your requests." action={<Button asChild variant="accent"><Link href="/post"><PenSquare className="h-4 w-4" /> New request</Link></Button>} />
         <div className="grid gap-4 sm:grid-cols-3">
-          <StatCard icon={FileStack} label="Open requests" value={open.length} href="/dashboard/requests" />
-          <StatCard icon={Briefcase} label="Active jobs" value={active.length} href="/dashboard/contracts" />
+          <StatCard icon={FileStack} label="Being priced" value={pricing.length} href="/dashboard/requests" />
+          <StatCard icon={Briefcase} label="Active sessions" value={active.length} href="/dashboard/contracts" />
           <StatCard icon={CheckCircle2} label="Completed" value={contracts.filter((c) => c.status === 'completed').length} href="/dashboard/contracts" />
         </div>
         <Attention items={attention} />
         <div className="grid gap-6 xl:grid-cols-[1.5fr_1fr]">
-          <Panel title="Active jobs" href="/dashboard/contracts">
+          <Panel title="Active sessions" href="/dashboard/contracts">
             {active.length ? <div className="divide-y">{active.slice(0, 5).map((c) => <ContractRow key={c.id} c={c} />)}</div> : (
-              <div className="p-5"><EmptyState icon={Briefcase} title="No active jobs" body="When you hire a helper, the job appears here." action={<Button asChild size="sm"><Link href="/post">Post a request</Link></Button>} /></div>
+              <div className="p-5"><EmptyState icon={Briefcase} title="Nothing in progress" body="Once you accept a quote, your session with your tutor appears here." action={<Button asChild size="sm"><Link href="/post">Get a quote</Link></Button>} /></div>
             )}
           </Panel>
           <Activity items={recent} />
@@ -51,11 +50,10 @@ export default async function DashboardHome() {
     );
   }
 
-  /* Helper */
-  const [offers, earnings] = await Promise.all([getHelperOffers(user.id), getHelperEarnings(user.id)]);
-  const pendingOffers = offers.filter((o) => o.status === 'pending');
+  /* Tutor */
+  const profileIncomplete = !user.bio || !user.education;
   const attention = [
-    ...contracts.filter((c) => c.status === 'revision').map((c) => ({ href: `/dashboard/contracts/${c.id}`, icon: AlertTriangle, text: `Revision requested on “${c.title}”` })),
+    ...contracts.filter((c) => c.status === 'revision').map((c) => ({ href: `/dashboard/contracts/${c.id}`, icon: AlertTriangle, text: `Follow-up requested on “${c.title}”` })),
     ...contracts
       .filter((c) => c.status === 'active' && isWithinHours(c.dueAt, 48))
       .map((c) => ({ href: `/dashboard/contracts/${c.id}`, icon: Clock, text: `“${c.title}” is due ${timeAgo(c.dueAt)}` })),
@@ -63,42 +61,46 @@ export default async function DashboardHome() {
 
   return (
     <div className="space-y-6">
-      <Greeting greeting={greeting} name={first} sub="Here’s your teaching business at a glance." action={<Button asChild><Link href="/requests"><Search className="h-4 w-4" /> Find work</Link></Button>} />
+      <Greeting greeting={greeting} name={first} sub="Your assigned jobs at a glance." action={<Button asChild><Link href="/dashboard/contracts"><Briefcase className="h-4 w-4" /> My jobs</Link></Button>} />
 
-      {user.helperStatus !== 'approved' && (
+      {profileIncomplete && (
         <div className="flex flex-col gap-4 rounded-2xl border border-accent/40 bg-accent/10 p-6 sm:flex-row sm:items-center">
-          <ShieldCheck className="h-8 w-8 shrink-0 text-[hsl(30_80%_35%)]" />
+          <UserRoundCog className="h-8 w-8 shrink-0 text-[hsl(30_80%_35%)]" />
           <div className="flex-1">
-            <p className="font-semibold">
-              {user.helperStatus === 'pending' ? 'Your profile is under review' : user.helperStatus === 'rejected' ? 'Your profile needs changes' : 'Get verified to start earning'}
-            </p>
-            <p className="text-sm text-foreground/75">
-              {user.helperStatus === 'pending'
-                ? 'Our team usually reviews profiles within 24 hours. We’ll notify you as soon as you’re approved.'
-                : 'Add your subjects, education and experience, then submit your profile for verification.'}
-            </p>
+            <p className="font-semibold">Complete your tutor profile</p>
+            <p className="text-sm text-foreground/75">Add your bio and qualifications — students see them when you’re assigned.</p>
           </div>
-          {user.helperStatus !== 'pending' && <Button asChild><Link href="/dashboard/settings">Complete profile</Link></Button>}
+          <Button asChild><Link href="/dashboard/settings">Edit profile</Link></Button>
         </div>
       )}
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard icon={Wallet} label="Earned (paid out)" value={formatPrice(earnings.released)} href="/dashboard/earnings" />
-        <StatCard icon={Clock} label="In escrow" value={formatPrice(earnings.inEscrow)} href="/dashboard/earnings" />
-        <StatCard icon={MessageSquareText} label="Pending offers" value={pendingOffers.length} href="/dashboard/offers" />
+      <div className="grid gap-4 sm:grid-cols-3">
+        <StatCard icon={Briefcase} label="Active jobs" value={active.length} href="/dashboard/contracts" />
+        <StatCard icon={CheckCircle2} label="Completed" value={contracts.filter((c) => c.status === 'completed').length} href="/dashboard/contracts?tab=completed" />
         <StatCard icon={Star} label="Rating" value={user.ratingCount ? `${user.ratingAvg.toFixed(1)} ★` : '—'} href={`/experts/${user.id}`} />
       </div>
       <Attention items={attention} />
       <div className="grid gap-6 xl:grid-cols-[1.5fr_1fr]">
         <Panel title="Active jobs" href="/dashboard/contracts">
-          {active.length ? <div className="divide-y">{active.slice(0, 5).map((c) => <ContractRow key={c.id} c={c} />)}</div> : (
-            <div className="p-5"><EmptyState icon={Briefcase} title="No active jobs yet" body="Send thoughtful offers on open requests — students hire helpers who explain their approach." action={<Button asChild size="sm"><Link href="/requests">Browse requests</Link></Button>} /></div>
+          {active.length ? <div className="divide-y">{active.slice(0, 5).map((c) => <ContractRow key={c.id} c={c} hidePrice />)}</div> : (
+            <div className="p-5"><EmptyState icon={Briefcase} title="No active jobs" body="When our team assigns you to a student, the job appears here and you’ll get a notification." /></div>
           )}
         </Panel>
         <Activity items={recent} />
       </div>
     </div>
   );
+}
+
+/** Time-of-day greeting in the user's own time zone. */
+function greet(timeZone: string | null) {
+  let hour = new Date().getUTCHours();
+  try {
+    if (timeZone) hour = Number(new Intl.DateTimeFormat('en-GB', { hour: 'numeric', hourCycle: 'h23', timeZone }).format(new Date()));
+  } catch {
+    /* unknown zone: fall back to UTC */
+  }
+  return hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
 }
 
 function Greeting({ greeting, name, sub, action }: { greeting: string; name: string; sub: string; action: React.ReactNode }) {
@@ -113,7 +115,7 @@ function Greeting({ greeting, name, sub, action }: { greeting: string; name: str
   );
 }
 
-function StatCard({ icon: Icon, label, value, href }: { icon: typeof Wallet; label: string; value: string | number; href: string }) {
+function StatCard({ icon: Icon, label, value, href }: { icon: typeof Star; label: string; value: string | number; href: string }) {
   return (
     <Link href={href} className="group rounded-xl border bg-card p-5 shadow-soft transition-all hover:border-primary/25 hover:shadow-lift">
       <div className="flex items-center justify-between">
@@ -127,7 +129,7 @@ function StatCard({ icon: Icon, label, value, href }: { icon: typeof Wallet; lab
   );
 }
 
-function Attention({ items }: { items: { href: string; icon: typeof Wallet; text: string }[] }) {
+function Attention({ items }: { items: { href: string; icon: typeof Star; text: string }[] }) {
   if (!items.length) return null;
   return (
     <div className="rounded-xl border border-primary/15 bg-card shadow-soft">

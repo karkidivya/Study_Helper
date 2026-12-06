@@ -10,8 +10,8 @@ import { getSubjects, searchHelpers } from '@/lib/queries';
 import { plural } from '@/lib/utils';
 
 export const metadata: Metadata = {
-  title: 'Find an expert',
-  description: 'Browse verified tutors and subject experts. Filter by subject, rating and price.',
+  title: 'Our tutors',
+  description: 'Meet the specialist tutors on our team. Filter by subject and rating.',
 };
 
 type SP = { q?: string; subject?: string; rating?: string; sort?: string; page?: string };
@@ -33,10 +33,10 @@ export default async function ExpertsPage({ searchParams }: { searchParams: Prom
   return (
     <div className="container py-12">
       <header className="mb-8 max-w-2xl">
-        <p className="eyebrow">Experts</p>
-        <h1 className="mt-2 text-4xl sm:text-5xl">{current ? `${current.name} experts` : 'Find the right expert'}</h1>
+        <p className="eyebrow">Our tutors</p>
+        <h1 className="mt-2 text-4xl sm:text-5xl">{current ? `${current.name} tutors` : 'Meet our tutors'}</h1>
         <p className="mt-3 text-muted-foreground">
-          Every helper is verified by our team. Compare ratings, experience and rates — or post a request and let experts come to you.
+          Every tutor is a member of our team, chosen for subject expertise and teaching ability. When you request a quote we match you with the best fit — or ask for someone specific.
         </p>
       </header>
       <Filters
@@ -49,14 +49,13 @@ export default async function ExpertsPage({ searchParams }: { searchParams: Prom
             label: 'Sort',
             options: [
               { value: '', label: 'Top rated' },
-              { value: 'jobs', label: 'Most jobs' },
-              { value: 'price_asc', label: 'Rate: low to high' },
-              { value: 'price_desc', label: 'Rate: high to low' },
+              { value: 'jobs', label: 'Most sessions' },
+              { value: 'experience', label: 'Most experienced' },
             ],
           },
         ]}
       />
-      <p className="mb-5 mt-6 text-sm text-muted-foreground">{plural(result.total, 'expert')} found</p>
+      <p className="mb-5 mt-6 text-sm text-muted-foreground">{plural(result.total, 'tutor')} found</p>
       {result.rows.length ? (
         <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
           {result.rows.map((h) => <HelperCard key={h.id} h={h} />)}
@@ -64,9 +63,9 @@ export default async function ExpertsPage({ searchParams }: { searchParams: Prom
       ) : (
         <EmptyState
           icon={UserSearch}
-          title="No experts match those filters"
-          body="Try a broader search — or post your request and let qualified helpers find you."
-          action={<Button asChild><Link href="/post">Post a request</Link></Button>}
+          title="No tutors match those filters"
+          body="Try a broader search — or request a quote and we’ll match you with the right tutor."
+          action={<Button asChild><Link href="/post">Get a quote</Link></Button>}
         />
       )}
       <Pagination page={result.page} pages={result.pages} basePath="/experts" params={sp} />

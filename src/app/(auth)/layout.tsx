@@ -17,8 +17,8 @@ export default async function AuthLayout({ children }: { children: React.ReactNo
           <p className="eyebrow !text-accent">Why students choose us</p>
           <ul className="mt-6 space-y-5">
             {[
-              ['Verified experts only', 'Every helper is screened for subject knowledge before they can send an offer.'],
-              ['Pay when you’re satisfied', 'Your payment is held in escrow and released only when you approve the work.'],
+              ['Hand-picked tutors', 'Every tutor on our team is screened for subject knowledge and teaching ability.'],
+              ['A price you agree to', 'Get a quote, make a counter-offer if you like, and only start once you’re happy with the price.'],
               ['Learn, don’t just submit', 'Explanations, walkthroughs and feedback that help you understand the material.'],
             ].map(([t, b]) => (
               <li key={t} className="flex gap-3">
@@ -34,10 +34,10 @@ export default async function AuthLayout({ children }: { children: React.ReactNo
         <figure className="relative rounded-2xl bg-white/[0.07] p-7 ring-1 ring-white/10">
           <Quote className="h-7 w-7 text-accent" />
           <blockquote className="mt-3 font-serif text-xl leading-snug">
-            I was completely lost on my econometrics project. My helper walked me through the regression step by step —
+            I was completely lost on my econometrics project. My tutor walked me through the regression step by step —
             I actually understood it by the end.
           </blockquote>
-          <figcaption className="mt-4 text-sm text-primary-foreground/70">Aashma K. · BBA, Kathmandu</figcaption>
+          <figcaption className="mt-4 text-sm text-primary-foreground/70">Olivia M. · Bachelor of Commerce, Melbourne</figcaption>
         </figure>
       </aside>
     </div>

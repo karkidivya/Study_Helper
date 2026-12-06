@@ -9,7 +9,7 @@ export default function IntegrityPage() {
   return (
     <ProsePage eyebrow="Our commitment" title="Academic integrity policy" updated="December 2026">
       <p className="text-lg">
-        {APP_NAME} exists to help students <b>learn</b>. We connect you with experts who explain, tutor, give feedback and guide — so the
+        {APP_NAME} exists to help students <b>learn</b>. Our tutors explain, teach, give feedback and guide — so the
         work you submit is genuinely yours, and you understand it.
       </p>
       <div className="not-prose grid gap-4 sm:grid-cols-2">
@@ -31,11 +31,11 @@ export default function IntegrityPage() {
         </div>
       </div>
       <h2>Your responsibility as a student</h2>
-      <p>You are responsible for following your institution’s rules. Use what you learn from your helper to produce your own work, and cite any sources appropriately.</p>
-      <h2>Your responsibility as a helper</h2>
-      <p>Decline requests that ask you to complete assessed work for submission. Focus on teaching. Helpers who break this policy are removed from the platform and forfeit pending payouts.</p>
+      <p>You are responsible for following your institution’s rules. Use what you learn from your tutor to produce your own work, and cite any sources appropriately.</p>
+      <h2>How we enforce it</h2>
+      <p>Our team reviews every request before quoting, and declines requests that ask for assessed work to be completed for submission. Our tutors focus on teaching and will not produce work for you to hand in. Tutors who break this policy are removed from the team.</p>
       <h2>Reporting</h2>
-      <p>If you see a request or offer that breaks this policy, contact us through the <a href="/contact">contact page</a>. We review every report.</p>
+      <p>If you’re asked for, or offered, anything that breaks this policy, contact us through the <a href="/contact">contact page</a>. We review every report.</p>
     </ProsePage>
   );
 }

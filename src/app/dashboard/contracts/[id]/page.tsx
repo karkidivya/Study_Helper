@@ -1,34 +1,36 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { and, asc, eq, isNull, like } from 'drizzle-orm';
-import { ArrowLeft, BadgeCheck, CalendarClock, Check, FileText, Lock, PackageCheck, ShieldCheck, Wallet } from 'lucide-react';
+import { ArrowLeft, BadgeCheck, CalendarClock, Check, FileText, PackageCheck, UserRoundSearch, Wallet } from 'lucide-react';
 import { Avatar } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
 import { Stars } from '@/components/ui/stars';
-import { FlagToast } from '@/components/site/request-actions';
+import { FlagToast } from '@/components/site/quote-actions';
 import { AutoRefresh, Composer, DisputeButton, ReviewForm, ScrollToBottom, StudentDeliveryActions } from '@/components/dashboard/workspace-client';
 import { requireUser } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { contracts, messages, notifications, requests, reviews, users } from '@/lib/db/schema';
-import { CONTRACT_STATUS, MAX_REVISIONS } from '@/lib/constants';
+import { CONTRACT_STATUS, HELP_TYPES, LEVELS, MAX_REVISIONS } from '@/lib/constants';
 import { cn, formatDate, formatPrice, timeAgo, timeLeft } from '@/lib/utils';
 
-type Props = { params: Promise<{ id: string }>; searchParams: Promise<{ paid?: string }> };
+type Props = { params: Promise<{ id: string }>; searchParams: Promise<{ agreed?: string }> };
 
 export default async function WorkspacePage({ params, searchParams }: Props) {
   const { id } = await params;
-  const { paid } = await searchParams;
+  const { agreed } = await searchParams;
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
   const user = await requireUser(`/dashboard/contracts/${id}`);
 
   const [c] = await db.select().from(contracts).where(eq(contracts.id, id));
   if (!c || (c.studentId !== user.id && c.helperId !== user.id)) notFound();
   const isStudent = c.studentId === user.id;
+  const otherId = isStudent ? c.helperId : c.studentId;
 
   const [[req], [other], thread, [review]] = await Promise.all([
     db.select().from(requests).where(eq(requests.id, c.requestId)),
-    db.select().from(users).where(eq(users.id, isStudent ? c.helperId : c.studentId)),
+    otherId
+      ? db.select({ name: users.name, avatarUrl: users.avatarUrl, lastSeenAt: users.lastSeenAt }).from(users).where(eq(users.id, otherId))
+      : Promise.resolve([] as { name: string; avatarUrl: string | null; lastSeenAt: Date | null }[]),
     db
       .select({
         id: messages.id,
@@ -55,20 +57,20 @@ export default async function WorkspacePage({ params, searchParams }: Props) {
 
   const status = CONTRACT_STATUS[c.status];
   const open = !['completed', 'cancelled'].includes(c.status);
-  const canChat = c.paymentStatus === 'paid' && open;
+  const tz = user.timezone;
   const steps = [
-    { label: 'Hired', done: true, at: c.createdAt },
-    { label: 'Payment secured', done: c.paymentStatus === 'paid', at: c.paidAt },
-    { label: 'Delivered', done: !!c.deliveredAt, at: c.deliveredAt },
-    { label: 'Approved', done: c.status === 'completed', at: c.completedAt },
+    { label: 'Price agreed', done: true, at: c.createdAt },
+    { label: 'Tutor assigned', done: !!c.helperId, at: c.assignedAt },
+    { label: 'Work shared', done: !!c.deliveredAt, at: c.deliveredAt },
+    { label: 'Completed', done: c.status === 'completed', at: c.completedAt },
   ];
 
   return (
     <div className="space-y-5">
       <AutoRefresh />
-      <FlagToast show={paid === '1'} message="Payment secured in escrow. Your helper can start now!" />
+      <FlagToast show={agreed === '1'} message="Price agreed! We’re assigning your tutor now." />
       <Link href="/dashboard/contracts" className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
-        <ArrowLeft className="h-4 w-4" /> {isStudent ? 'Hired helpers' : 'My jobs'}
+        <ArrowLeft className="h-4 w-4" /> {isStudent ? 'My sessions' : 'My jobs'}
       </Link>
 
       <header className="flex flex-wrap items-start justify-between gap-4">
@@ -79,23 +81,37 @@ export default async function WorkspacePage({ params, searchParams }: Props) {
           </div>
           <h1 className="mt-2 text-2xl sm:text-3xl">{req.title}</h1>
         </div>
-        <Link href={`/requests/${req.id}`} className="text-sm font-semibold text-primary hover:underline">View original request</Link>
+        {isStudent && (
+          <Link href={`/dashboard/requests/${req.id}`} className="text-sm font-semibold text-primary hover:underline">View request & quotes</Link>
+        )}
       </header>
 
       <div className="grid gap-5 xl:grid-cols-[1fr_320px]">
         {/* Thread */}
         <section className="flex min-h-[560px] flex-col overflow-hidden rounded-xl border bg-card shadow-soft">
           <div className="flex items-center gap-3 border-b px-5 py-3">
-            <Avatar name={other.name} src={other.avatarUrl} size={36} />
-            <div className="flex-1">
-              <p className="flex items-center gap-1 text-sm font-semibold">
-                {other.name} {!isStudent ? null : <BadgeCheck className="h-3.5 w-3.5 text-primary" />}
-              </p>
-              <p className="text-xs text-muted-foreground">
-                {isStudent ? 'Your helper' : 'Student'}
-                {other.lastSeenAt && ` · active ${timeAgo(other.lastSeenAt)}`}
-              </p>
-            </div>
+            {other ? (
+              <>
+                <Avatar name={other.name} src={other.avatarUrl} size={36} />
+                <div className="flex-1">
+                  <p className="flex items-center gap-1 text-sm font-semibold">
+                    {other.name} {isStudent && <BadgeCheck className="h-3.5 w-3.5 text-primary" />}
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    {isStudent ? 'Your tutor' : 'Student'}
+                    {other.lastSeenAt && ` · active ${timeAgo(other.lastSeenAt)}`}
+                  </p>
+                </div>
+              </>
+            ) : (
+              <>
+                <span className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-accent/15 text-accent"><UserRoundSearch className="h-5 w-5" /></span>
+                <div className="flex-1">
+                  <p className="text-sm font-semibold">Assigning your tutor…</p>
+                  <p className="text-xs text-muted-foreground">You can already share notes and files — your tutor will see everything here.</p>
+                </div>
+              </>
+            )}
           </div>
 
           <div className="flex-1 space-y-4 overflow-y-auto bg-secondary/25 px-5 py-6" style={{ maxHeight: 620 }}>
@@ -125,7 +141,7 @@ export default async function WorkspacePage({ params, searchParams }: Props) {
                     >
                       {delivery && (
                         <p className="mb-1.5 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-success">
-                          <PackageCheck className="h-3.5 w-3.5" /> Delivery
+                          <PackageCheck className="h-3.5 w-3.5" /> Work shared
                         </p>
                       )}
                       <p className="whitespace-pre-line">{m.body}</p>
@@ -157,14 +173,8 @@ export default async function WorkspacePage({ params, searchParams }: Props) {
             <ScrollToBottom count={thread.length} />
           </div>
 
-          {canChat ? (
+          {open ? (
             <Composer contractId={c.id} canDeliver={!isStudent && ['active', 'revision'].includes(c.status)} />
-          ) : c.paymentStatus !== 'paid' ? (
-            <div className="flex items-center gap-3 border-t bg-accent/10 px-5 py-4 text-sm">
-              <Lock className="h-4 w-4 shrink-0" />
-              <span className="flex-1">{isStudent ? 'Complete payment to unlock the workspace.' : 'Waiting for the student to complete payment. You’ll be notified.'}</span>
-              {isStudent && <Button asChild size="sm" variant="accent"><Link href={`/dashboard/contracts/${c.id}/pay`}>Pay now</Link></Button>}
-            </div>
           ) : (
             <p className="border-t px-5 py-4 text-center text-sm text-muted-foreground">This workspace is closed.</p>
           )}
@@ -175,7 +185,7 @@ export default async function WorkspacePage({ params, searchParams }: Props) {
           {isStudent && c.status === 'delivered' && (
             <StudentDeliveryActions contractId={c.id} revisionsLeft={MAX_REVISIONS - c.revisionCount} />
           )}
-          {isStudent && c.status === 'completed' && !review && <ReviewForm contractId={c.id} helperName={other.name} />}
+          {isStudent && c.status === 'completed' && !review && other && <ReviewForm contractId={c.id} helperName={other.name} />}
           {review && (
             <div className="rounded-xl border bg-card p-5 shadow-soft">
               <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">{isStudent ? 'Your review' : 'Student’s review'}</p>
@@ -201,7 +211,7 @@ export default async function WorkspacePage({ params, searchParams }: Props) {
                   </span>
                   <div>
                     <p className={cn('text-sm', s.done ? 'font-semibold' : 'text-muted-foreground')}>{s.label}</p>
-                    {s.at && s.done && <p className="text-xs text-muted-foreground">{formatDate(s.at, true)}</p>}
+                    {s.at && s.done && <p className="text-xs text-muted-foreground">{formatDate(s.at, true, tz)}</p>}
                   </div>
                 </li>
               ))}
@@ -209,19 +219,37 @@ export default async function WorkspacePage({ params, searchParams }: Props) {
           </div>
 
           <div className="rounded-xl border bg-card p-5 shadow-soft">
-            <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Contract</p>
+            <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Agreement</p>
             <dl className="mt-3 space-y-2.5 text-sm">
-              <Row icon={Wallet} label={isStudent ? 'Helper’s price' : 'Your earnings'} value={formatPrice(c.amount)} />
-              {isStudent && <Row icon={Wallet} label="Service fee" value={formatPrice(c.serviceFee)} />}
-              {isStudent && <Row icon={Wallet} label="Total paid" value={formatPrice(c.total)} bold />}
-              <Row icon={CalendarClock} label="Due" value={`${formatDate(c.dueAt)}${['active', 'revision'].includes(c.status) ? ` · ${timeLeft(c.dueAt)}` : ''}`} />
-              <Row icon={ShieldCheck} label="Escrow" value={c.paymentStatus === 'paid' ? (c.status === 'completed' ? 'Released' : 'Held safely') : 'Not funded'} />
-              <Row icon={PackageCheck} label="Revisions used" value={`${c.revisionCount} / ${MAX_REVISIONS}`} />
+              {isStudent && <Row icon={Wallet} label="Agreed price" value={formatPrice(c.amount, c.currency)} bold />}
+              <Row icon={CalendarClock} label="Due" value={`${formatDate(c.dueAt, false, tz)}${['active', 'revision'].includes(c.status) ? ` · ${timeLeft(c.dueAt)}` : ''}`} />
+              <Row icon={PackageCheck} label="Follow-ups used" value={`${c.revisionCount} / ${MAX_REVISIONS}`} />
             </dl>
-            {['active', 'delivered', 'revision'].includes(c.status) && c.paymentStatus === 'paid' && (
+            {['awaiting_tutor', 'active', 'delivered', 'revision'].includes(c.status) && (
               <div className="mt-4 border-t pt-4"><DisputeButton contractId={c.id} /></div>
             )}
           </div>
+
+          <details className="rounded-xl border bg-card p-5 shadow-soft" open={!isStudent}>
+            <summary className="cursor-pointer text-xs font-semibold uppercase tracking-wider text-muted-foreground">The brief</summary>
+            <div className="mt-3 flex flex-wrap gap-1.5">
+              <Badge>{LEVELS[req.level]}</Badge>
+              <Badge tone="muted">{HELP_TYPES[req.helpType].label}</Badge>
+            </div>
+            <p className="mt-3 whitespace-pre-line text-sm leading-relaxed text-foreground/85">{req.description}</p>
+            {req.attachments.length > 0 && (
+              <ul className="mt-3 space-y-1.5">
+                {req.attachments.map((a) => (
+                  <li key={a.url}>
+                    <a href={a.url} target="_blank" rel="noreferrer" className="flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs hover:bg-secondary">
+                      <FileText className="h-3.5 w-3.5 text-primary" /> <span className="truncate">{a.name}</span>
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <p className="mt-3 text-xs text-muted-foreground">Student’s deadline: {formatDate(req.deadline, true, tz)}</p>
+          </details>
         </aside>
       </div>
     </div>

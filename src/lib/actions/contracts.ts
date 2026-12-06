@@ -1,17 +1,14 @@
 'use server';
 
 import { z } from 'zod';
-import { and, eq, inArray, sql } from 'drizzle-orm';
-import { redirect } from 'next/navigation';
+import { eq, sql } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { db } from '@/lib/db';
-import { contracts, messages, offers, requests, reviews, users, type Attachment, type Contract } from '@/lib/db/schema';
+import { contracts, messages, requests, reviews, users, type Attachment, type Contract } from '@/lib/db/schema';
 import { getCurrentUser } from '@/lib/auth';
 import { notify } from '@/lib/notify';
-import { initiateKhaltiPayment } from '@/lib/payments/khalti';
-import { demoPaymentsEnabled, markContractPaid } from '@/lib/payments/escrow';
 import { MAX_REVISIONS } from '@/lib/constants';
-import { APP_URL, firstName } from '@/lib/utils';
+import { firstName } from '@/lib/utils';
 import type { FormState } from './auth';
 
 type Result = { ok?: boolean; error?: string };
@@ -38,72 +35,6 @@ function parseAttachments(raw: FormDataEntryValue | null): Attachment[] {
   }
 }
 
-/* ───────── Payment ───────── */
-
-export async function startPaymentAction(contractId: string, method: 'khalti' | 'esewa' | 'demo'): Promise<Result> {
-  const ctx = await loadForUser(contractId);
-  if ('error' in ctx) return { error: ctx.error };
-  const { user, c, isStudent } = ctx;
-  if (!isStudent) return { error: 'Only the student can pay.' };
-  if (c.paymentStatus === 'paid') redirect(path(c));
-  if (c.status !== 'awaiting_payment') return { error: 'This contract is not awaiting payment.' };
-
-  await db.update(contracts).set({ paymentMethod: method, updatedAt: new Date() }).where(eq(contracts.id, c.id));
-
-  if (method === 'demo') {
-    if (!demoPaymentsEnabled()) return { error: 'Demo payments are disabled.' };
-    await markContractPaid(c.id, 'demo', `DEMO-${Date.now()}`);
-    redirect(`${path(c)}?paid=1`);
-  }
-
-  if (method === 'esewa') {
-    redirect(`${path(c)}/pay/esewa`);
-  }
-
-  // Khalti
-  const [req] = await db.select({ title: requests.title }).from(requests).where(eq(requests.id, c.requestId));
-  let paymentUrl: string;
-  try {
-    const res = await initiateKhaltiPayment({
-      amount: c.total,
-      purchaseOrderId: c.number,
-      purchaseOrderName: (req?.title ?? 'Assignment help').slice(0, 60),
-      customerName: user.name,
-      customerEmail: user.email,
-      customerPhone: user.phone || '9800000000',
-      returnUrl: `${APP_URL}/api/payment/khalti/verify?contractId=${c.id}`,
-      websiteUrl: APP_URL,
-    });
-    paymentUrl = res.payment_url;
-  } catch (err) {
-    console.error(err);
-    return { error: 'Could not reach Khalti. Please try again or choose another method.' };
-  }
-  redirect(paymentUrl);
-}
-
-/** Unpaid contracts can be cancelled: the request reopens and other offers become available again. */
-export async function cancelUnpaidAction(contractId: string): Promise<Result> {
-  const ctx = await loadForUser(contractId);
-  if ('error' in ctx) return { error: ctx.error };
-  const { c, isStudent } = ctx;
-  if (!isStudent || c.status !== 'awaiting_payment' || c.paymentStatus === 'paid') {
-    return { error: 'Only unpaid hires can be cancelled.' };
-  }
-  await db.delete(contracts).where(eq(contracts.id, c.id));
-  await db.update(requests).set({ status: 'open', updatedAt: new Date() }).where(eq(requests.id, c.requestId));
-  await db
-    .update(offers)
-    .set({ status: 'pending' })
-    .where(and(eq(offers.requestId, c.requestId), inArray(offers.status, ['accepted', 'declined'])));
-  await notify(c.helperId, {
-    title: 'Hire cancelled before payment',
-    body: 'The student cancelled before paying. Your offer is open again.',
-    href: `/requests/${c.requestId}`,
-  });
-  redirect(`/requests/${c.requestId}`);
-}
-
 /* ───────── Workspace ───────── */
 
 export async function sendMessageAction(_prev: FormState, formData: FormData): Promise<FormState> {
@@ -120,9 +51,9 @@ export async function sendMessageAction(_prev: FormState, formData: FormData): P
   if (['cancelled', 'completed'].includes(c.status)) return { error: 'This workspace is closed.' };
 
   if (deliver) {
-    if (isStudent) return { error: 'Only the helper can deliver.' };
+    if (isStudent) return { error: 'Only your tutor can mark work as delivered.' };
     if (!['active', 'revision'].includes(c.status)) return { error: 'You can deliver once the job is in progress.' };
-    if (!body) return { error: 'Add a short note describing what you’re delivering.' };
+    if (!body) return { error: 'Add a short note describing what you’re sharing.' };
   }
 
   await db.insert(messages).values({
@@ -136,12 +67,12 @@ export async function sendMessageAction(_prev: FormState, formData: FormData): P
   const otherId = isStudent ? c.helperId : c.studentId;
   if (deliver) {
     await db.update(contracts).set({ status: 'delivered', deliveredAt: new Date(), updatedAt: new Date() }).where(eq(contracts.id, c.id));
-    await notify(otherId, {
-      title: 'Your helper has delivered 📬',
-      body: 'Review the delivery, then approve it or request a revision.',
+    await notify(c.studentId, {
+      title: 'Your tutor has shared their work 📬',
+      body: 'Review it, then mark the job complete or ask for a follow-up.',
       href: path(c),
     });
-  } else {
+  } else if (otherId) {
     await notify(otherId, { title: `New message from ${firstName(user.name)}`, body: body.slice(0, 140), href: path(c), email: false });
   }
   revalidatePath(path(c));
@@ -154,14 +85,14 @@ export async function requestRevisionAction(contractId: string, note: string): P
   const { user, c, isStudent } = ctx;
   if (!isStudent || c.status !== 'delivered') return { error: 'You can request a revision after a delivery.' };
   if (c.revisionCount >= MAX_REVISIONS) return { error: `You’ve used all ${MAX_REVISIONS} revisions. Approve or open a dispute.` };
-  if (note.trim().length < 10) return { error: 'Tell the helper what to change (10+ characters).' };
+  if (note.trim().length < 10) return { error: 'Tell your tutor what to change or explain further (10+ characters).' };
 
   await db
     .update(contracts)
     .set({ status: 'revision', revisionCount: c.revisionCount + 1, updatedAt: new Date() })
     .where(eq(contracts.id, c.id));
-  await db.insert(messages).values({ contractId: c.id, senderId: user.id, kind: 'message', body: `Revision requested: ${note.trim()}` });
-  await notify(c.helperId, { title: 'Revision requested', body: note.trim().slice(0, 140), href: path(c) });
+  await db.insert(messages).values({ contractId: c.id, senderId: user.id, kind: 'message', body: `Follow-up requested: ${note.trim()}` });
+  if (c.helperId) await notify(c.helperId, { title: 'Follow-up requested', body: note.trim().slice(0, 140), href: path(c) });
   revalidatePath(path(c));
   return { ok: true };
 }
@@ -170,20 +101,21 @@ export async function approveDeliveryAction(contractId: string): Promise<Result>
   const ctx = await loadForUser(contractId);
   if ('error' in ctx) return { error: ctx.error };
   const { user, c, isStudent } = ctx;
-  if (!isStudent || c.status !== 'delivered') return { error: 'Nothing to approve yet.' };
+  if (!isStudent || c.status !== 'delivered' || !c.helperId) return { error: 'Nothing to approve yet.' };
 
-  await db.update(contracts).set({ status: 'completed', completedAt: new Date(), updatedAt: new Date() }).where(eq(contracts.id, c.id));
+  const done = await db
+    .update(contracts)
+    .set({ status: 'completed', completedAt: new Date(), updatedAt: new Date() })
+    .where(sql`${contracts.id} = ${c.id} and ${contracts.status} = 'delivered'`)
+    .returning({ id: contracts.id });
+  if (!done.length) return { error: 'Nothing to approve yet.' };
   await db.update(requests).set({ status: 'completed', updatedAt: new Date() }).where(eq(requests.id, c.requestId));
   await db.update(users).set({ completedCount: sql`${users.completedCount} + 1` }).where(eq(users.id, c.helperId));
-  await db.insert(messages).values({
-    contractId: c.id,
-    kind: 'system',
-    body: `${user.name} approved the delivery. Payment is being released to the helper.`,
-  });
+  await db.insert(messages).values({ contractId: c.id, kind: 'system', body: `${user.name} marked this job as complete. Thank you both!` });
   await notify(c.helperId, {
-    title: 'Delivery approved — payment released ✅',
-    body: 'Great work! The payout will reach you within 2 working days.',
-    href: '/dashboard/earnings',
+    title: 'Job marked complete ✅',
+    body: `${firstName(user.name)} is happy with your help. Great work!`,
+    href: path(c),
   });
   revalidatePath(path(c));
   return { ok: true };
@@ -193,17 +125,18 @@ export async function openDisputeAction(contractId: string, reason: string): Pro
   const ctx = await loadForUser(contractId);
   if ('error' in ctx) return { error: ctx.error };
   const { user, c } = ctx;
-  if (!['active', 'delivered', 'revision'].includes(c.status) || c.paymentStatus !== 'paid') {
-    return { error: 'Disputes can be opened on paid, ongoing jobs.' };
+  if (!['awaiting_tutor', 'active', 'delivered', 'revision'].includes(c.status)) {
+    return { error: 'Disputes can be opened on ongoing jobs.' };
   }
   if (reason.trim().length < 20) return { error: 'Please explain the problem (20+ characters).' };
   await db.update(contracts).set({ status: 'disputed', disputeReason: reason.trim(), updatedAt: new Date() }).where(eq(contracts.id, c.id));
   await db.insert(messages).values({
     contractId: c.id,
     kind: 'system',
-    body: `${user.name} opened a dispute. Our support team will review this workspace and contact both of you within 24 hours.`,
+    body: `${user.name} opened a dispute. Our support team will review this workspace and contact you within 24 hours.`,
   });
-  await notify(user.id === c.studentId ? c.helperId : c.studentId, { title: 'A dispute was opened', body: reason.trim().slice(0, 140), href: path(c) });
+  const otherId = user.id === c.studentId ? c.helperId : c.studentId;
+  if (otherId) await notify(otherId, { title: 'A dispute was opened', body: reason.trim().slice(0, 140), href: path(c) });
   revalidatePath(path(c));
   return { ok: true };
 }
@@ -224,14 +157,15 @@ export async function leaveReviewAction(_prev: FormState, formData: FormData): P
   const ctx = await loadForUser(parsed.data.contractId);
   if ('error' in ctx) return { error: ctx.error };
   const { c, isStudent } = ctx;
-  if (!isStudent || c.status !== 'completed') return { error: 'You can review once the job is completed.' };
+  if (!isStudent || c.status !== 'completed' || !c.helperId) return { error: 'You can review once the job is completed.' };
+  const helperId = c.helperId;
   const [existing] = await db.select({ id: reviews.id }).from(reviews).where(eq(reviews.contractId, c.id));
   if (existing) return { error: 'You’ve already reviewed this job.' };
 
   await db.insert(reviews).values({
     contractId: c.id,
     studentId: c.studentId,
-    helperId: c.helperId,
+    helperId,
     rating: parsed.data.rating,
     comment: parsed.data.comment,
   });
@@ -239,11 +173,11 @@ export async function leaveReviewAction(_prev: FormState, formData: FormData): P
   await db
     .update(users)
     .set({
-      ratingAvg: sql`(select coalesce(avg(rating), 0) from ${reviews} where helper_id = ${c.helperId})`,
-      ratingCount: sql`(select count(*) from ${reviews} where helper_id = ${c.helperId})`,
+      ratingAvg: sql`(select coalesce(avg(rating), 0) from ${reviews} where helper_id = ${helperId})`,
+      ratingCount: sql`(select count(*) from ${reviews} where helper_id = ${helperId})`,
     })
-    .where(eq(users.id, c.helperId));
-  await notify(c.helperId, { title: `You received a ${parsed.data.rating}★ review`, body: parsed.data.comment.slice(0, 140), href: `/experts/${c.helperId}` });
+    .where(eq(users.id, helperId));
+  await notify(helperId, { title: `You received a ${parsed.data.rating}★ review`, body: parsed.data.comment.slice(0, 140), href: `/experts/${helperId}` });
   revalidatePath(path(c));
   return { ok: true, message: 'Thanks for your review!' };
 }

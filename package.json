@@ -3,9 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev",
+    "dev": "next dev -p 3007",
     "build": "next build",
-    "start": "next start",
+    "start": "next start -p 3007",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "db:generate": "drizzle-kit generate",
@@ -19,10 +19,8 @@
   },
   "dependencies": {
     "@neondatabase/serverless": "^0.10.4",
-    "bcryptjs": "^2.4.3",
     "class-variance-authority": "^0.7.0",
     "clsx": "^2.1.1",
-    "crypto-js": "^4.2.0",
     "dotenv": "^16.4.5",
     "drizzle-orm": "^0.36.0",
     "jose": "^5.9.6",
@@ -40,8 +38,6 @@
   },
   "devDependencies": {
     "@opennextjs/cloudflare": "^1.19.11",
-    "@types/bcryptjs": "^2.4.6",
-    "@types/crypto-js": "^4.2.2",
     "@types/node": "^22",
     "@types/pg": "^8.11.10",
     "@types/react": "^19.2.15",

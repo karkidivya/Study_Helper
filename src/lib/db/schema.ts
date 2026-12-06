@@ -16,41 +16,60 @@ import { relations } from 'drizzle-orm';
 
 /* ───────────── Enums ───────────── */
 
+// 'helper' = a tutor on our team. Tutor accounts are created by an admin.
 export const roleEnum = pgEnum('user_role', ['student', 'helper']);
 
-// Helper verification lifecycle. Only 'approved' helpers can send offers.
+// Kept for tutor accounts: only 'approved' tutors are listed and can be assigned.
 export const helperStatusEnum = pgEnum('helper_status', ['none', 'pending', 'approved', 'rejected']);
 
+export const currencyEnum = pgEnum('currency', ['USD', 'AUD', 'NZD', 'GBP', 'EUR', 'NPR', 'INR']);
+
 export const levelEnum = pgEnum('academic_level', [
-  'school',
-  'plus2',
-  'bachelors',
-  'masters',
+  'high_school',
+  'undergraduate',
+  'postgraduate',
   'phd',
   'professional',
 ]);
 
+/** The kind of assignment a student needs help with (also the category of a solved problem). */
 export const helpTypeEnum = pgEnum('help_type', [
-  'tutoring',
-  'explanation',
-  'proofreading',
-  'project_guidance',
-  'research',
+  'coding',
+  'essay',
+  'problem_set',
+  'lab_report',
+  'project',
   'exam_prep',
-  'coding_help',
+  'other',
+  'report',
+  'thesis',
+  'summary',
+  'paraphrasing',
+  'presentation',
+  'documentation',
+  'website',
+  'app_development',
 ]);
 
+/**
+ * submitted → quoted ⇄ countered → agreed → completed
+ * (or declined by the team / cancelled by the student before agreement)
+ */
 export const requestStatusEnum = pgEnum('request_status', [
-  'open',
-  'hired',
+  'submitted',
+  'quoted',
+  'countered',
+  'agreed',
   'completed',
+  'declined',
   'cancelled',
 ]);
 
-export const offerStatusEnum = pgEnum('offer_status', ['pending', 'accepted', 'declined', 'withdrawn']);
+export const quoteAuthorEnum = pgEnum('quote_author', ['team', 'student']);
+export const quoteStatusEnum = pgEnum('quote_status', ['pending', 'accepted', 'countered', 'rejected']);
 
 export const contractStatusEnum = pgEnum('contract_status', [
-  'awaiting_payment',
+  'awaiting_tutor',
   'active',
   'delivered',
   'revision',
@@ -59,9 +78,6 @@ export const contractStatusEnum = pgEnum('contract_status', [
   'disputed',
 ]);
 
-export const paymentStatusEnum = pgEnum('payment_status', ['unpaid', 'paid', 'refunded', 'failed']);
-export const paymentMethodEnum = pgEnum('payment_method', ['esewa', 'khalti', 'demo']);
-export const payoutStatusEnum = pgEnum('payout_status', ['held', 'released', 'refunded']);
 export const messageKindEnum = pgEnum('message_kind', ['message', 'delivery', 'system']);
 
 export type Attachment = { url: string; name: string };
@@ -73,19 +89,22 @@ export const users = pgTable(
   {
     id: uuid('id').primaryKey().defaultRandom(),
     name: text('name').notNull(),
-    email: text('email').notNull(),
-    passwordHash: text('password_hash').notNull(),
+    email: text('email').notNull(), // always lower-case
+    // Sign-in is Google-only. Set on first Google sign-in; tutors added by an
+    // admin are linked by their (verified) email the first time they sign in.
+    googleId: text('google_id'),
     role: roleEnum('role').notNull().default('student'),
     avatarUrl: text('avatar_url'),
     phone: text('phone'),
     institution: text('institution'),
-    country: text('country').default('Nepal'),
-    // Helper profile
+    country: text('country'),
+    currency: currencyEnum('currency').notNull().default('USD'),
+    timezone: text('timezone'), // IANA name from the browser, e.g. Australia/Sydney
+    // Tutor profile
     headline: text('headline'),
     bio: text('bio'),
     education: text('education'),
     yearsExperience: integer('years_experience'),
-    hourlyRate: integer('hourly_rate'), // paisa
     languages: text('languages'),
     helperStatus: helperStatusEnum('helper_status').notNull().default('none'),
     // Denormalised stats, recalculated on review / completion
@@ -93,12 +112,15 @@ export const users = pgTable(
     ratingCount: integer('rating_count').notNull().default(0),
     completedCount: integer('completed_count').notNull().default(0),
     isSuspended: boolean('is_suspended').notNull().default(false),
+    // Null until the user finishes onboarding (country, currency, terms & integrity policy).
+    termsAcceptedAt: timestamp('terms_accepted_at', { withTimezone: true }),
     lastSeenAt: timestamp('last_seen_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => ({
     emailIdx: uniqueIndex('users_email_idx').on(t.email),
+    googleIdx: uniqueIndex('users_google_idx').on(t.googleId),
     roleIdx: index('users_role_idx').on(t.role, t.helperStatus),
   })
 );
@@ -134,7 +156,7 @@ export const helperSubjects = pgTable(
   (t) => ({ pk: primaryKey({ columns: [t.helperId, t.subjectId] }) })
 );
 
-/* ───────────── Requests (what a student posts) ───────────── */
+/* ───────────── Requests (what a student submits; private to them and the team) ───────────── */
 
 export const requests = pgTable(
   'requests',
@@ -144,17 +166,20 @@ export const requests = pgTable(
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
     subjectId: uuid('subject_id').references(() => subjects.id),
+    preferredHelperId: uuid('preferred_helper_id').references(() => users.id, { onDelete: 'set null' }),
     title: text('title').notNull(),
     description: text('description').notNull(),
-    level: levelEnum('level').notNull().default('bachelors'),
-    helpType: helpTypeEnum('help_type').notNull().default('explanation'),
-    budgetMin: integer('budget_min').notNull(), // paisa
-    budgetMax: integer('budget_max').notNull(), // paisa
+    level: levelEnum('level').notNull().default('undergraduate'),
+    helpType: helpTypeEnum('help_type').notNull().default('other'),
+    currency: currencyEnum('currency').notNull().default('USD'),
+    // What the student offers to pay (minor units). Always negotiable: it is also the first quote in the thread.
+    offerAmount: integer('offer_amount').notNull(),
     deadline: timestamp('deadline', { withTimezone: true }).notNull(),
     attachments: jsonb('attachments').$type<Attachment[]>().notNull().default([]),
-    status: requestStatusEnum('status').notNull().default('open'),
-    offerCount: integer('offer_count').notNull().default(0),
-    viewCount: integer('view_count').notNull().default(0),
+    status: requestStatusEnum('status').notNull().default('submitted'),
+    counterCount: integer('counter_count').notNull().default(0),
+    agreedAmount: integer('agreed_amount'), // minor units
+    declineReason: text('decline_reason'),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
@@ -165,31 +190,27 @@ export const requests = pgTable(
   })
 );
 
-/* ───────────── Offers (helper bids) ───────────── */
+/* ───────────── Quotes (the price negotiation: team quotes ⇄ student counter-offers) ───────────── */
 
-export const offers = pgTable(
-  'offers',
+export const quotes = pgTable(
+  'quotes',
   {
     id: uuid('id').primaryKey().defaultRandom(),
     requestId: uuid('request_id')
       .notNull()
       .references(() => requests.id, { onDelete: 'cascade' }),
-    helperId: uuid('helper_id')
-      .notNull()
-      .references(() => users.id, { onDelete: 'cascade' }),
-    amount: integer('amount').notNull(), // paisa
-    deliveryDays: integer('delivery_days').notNull(),
-    message: text('message').notNull(),
-    status: offerStatusEnum('status').notNull().default('pending'),
+    author: quoteAuthorEnum('author').notNull(),
+    amount: integer('amount').notNull(), // minor units, in the request's currency
+    turnaroundDays: integer('turnaround_days').notNull(),
+    note: text('note'),
+    status: quoteStatusEnum('status').notNull().default('pending'),
+    respondedAt: timestamp('responded_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
-  (t) => ({
-    uniq: uniqueIndex('offers_request_helper_idx').on(t.requestId, t.helperId),
-    helperIdx: index('offers_helper_idx').on(t.helperId),
-  })
+  (t) => ({ requestIdx: index('quotes_request_idx').on(t.requestId, t.createdAt) })
 );
 
-/* ───────────── Contracts (a hired offer: payment + workspace) ───────────── */
+/* ───────────── Contracts (an agreed request: tutor assignment + workspace) ───────────── */
 
 export const contracts = pgTable(
   'contracts',
@@ -199,26 +220,19 @@ export const contracts = pgTable(
     requestId: uuid('request_id')
       .notNull()
       .references(() => requests.id),
-    offerId: uuid('offer_id')
+    quoteId: uuid('quote_id')
       .notNull()
-      .references(() => offers.id),
+      .references(() => quotes.id),
     studentId: uuid('student_id')
       .notNull()
       .references(() => users.id),
-    helperId: uuid('helper_id')
-      .notNull()
-      .references(() => users.id),
-    amount: integer('amount').notNull(), // helper's price, paisa
-    serviceFee: integer('service_fee').notNull(), // platform fee paid by student, paisa
-    total: integer('total').notNull(), // amount + serviceFee
-    status: contractStatusEnum('status').notNull().default('awaiting_payment'),
-    paymentMethod: paymentMethodEnum('payment_method'),
-    paymentStatus: paymentStatusEnum('payment_status').notNull().default('unpaid'),
-    paymentReference: text('payment_reference'),
-    payoutStatus: payoutStatusEnum('payout_status').notNull().default('held'),
+    helperId: uuid('helper_id').references(() => users.id), // null until the team assigns a tutor
+    amount: integer('amount').notNull(), // agreed price, minor units
+    currency: currencyEnum('currency').notNull(),
+    status: contractStatusEnum('status').notNull().default('awaiting_tutor'),
     revisionCount: integer('revision_count').notNull().default(0),
     dueAt: timestamp('due_at', { withTimezone: true }).notNull(),
-    paidAt: timestamp('paid_at', { withTimezone: true }),
+    assignedAt: timestamp('assigned_at', { withTimezone: true }),
     deliveredAt: timestamp('delivered_at', { withTimezone: true }),
     completedAt: timestamp('completed_at', { withTimezone: true }),
     disputeReason: text('dispute_reason'),
@@ -298,12 +312,75 @@ export const inquiries = pgTable('inquiries', {
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 });
 
+/* ───────────── Solved problems (public worked examples, managed in /admin/problems) ───────────── */
+
+export const solvedProblems = pgTable(
+  'solved_problems',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    slug: text('slug').notNull(),
+    title: text('title').notNull(),
+    category: helpTypeEnum('category').notNull(),
+    subjectId: uuid('subject_id').references(() => subjects.id, { onDelete: 'set null' }),
+    level: levelEnum('level').notNull().default('undergraduate'),
+    summary: text('summary'), // one or two lines for cards and meta description
+    problem: text('problem').notNull(), // light markdown: paragraphs, headings, lists, `code`, ``` fences
+    solution: text('solution').notNull(),
+    tutorId: uuid('tutor_id').references(() => users.id, { onDelete: 'set null' }), // credited author
+    isPublished: boolean('is_published').notNull().default(false),
+    // Denormalised, recalculated after every rating / comment change
+    ratingAvg: real('rating_avg').notNull().default(0),
+    ratingCount: integer('rating_count').notNull().default(0),
+    commentCount: integer('comment_count').notNull().default(0),
+    publishedAt: timestamp('published_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => ({
+    slugIdx: uniqueIndex('solved_problems_slug_idx').on(t.slug),
+    listIdx: index('solved_problems_list_idx').on(t.isPublished, t.publishedAt),
+  })
+);
+
+/** One rating per user per problem (re-rating updates it). */
+export const problemRatings = pgTable(
+  'problem_ratings',
+  {
+    problemId: uuid('problem_id')
+      .notNull()
+      .references(() => solvedProblems.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    rating: integer('rating').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => ({ pk: primaryKey({ columns: [t.problemId, t.userId] }) })
+);
+
+export const problemComments = pgTable(
+  'problem_comments',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    problemId: uuid('problem_id')
+      .notNull()
+      .references(() => solvedProblems.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    body: text('body').notNull(),
+    isHidden: boolean('is_hidden').notNull().default(false), // hidden by an admin
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => ({ problemIdx: index('problem_comments_problem_idx').on(t.problemId, t.createdAt) })
+);
+
 /* ───────────── Relations ───────────── */
 
 export const usersRelations = relations(users, ({ many }) => ({
   subjects: many(helperSubjects),
   requests: many(requests),
-  offers: many(offers),
 }));
 
 export const helperSubjectsRelations = relations(helperSubjects, ({ one }) => ({
@@ -314,17 +391,16 @@ export const helperSubjectsRelations = relations(helperSubjects, ({ one }) => ({
 export const requestsRelations = relations(requests, ({ one, many }) => ({
   student: one(users, { fields: [requests.studentId], references: [users.id] }),
   subject: one(subjects, { fields: [requests.subjectId], references: [subjects.id] }),
-  offers: many(offers),
+  quotes: many(quotes),
 }));
 
-export const offersRelations = relations(offers, ({ one }) => ({
-  request: one(requests, { fields: [offers.requestId], references: [requests.id] }),
-  helper: one(users, { fields: [offers.helperId], references: [users.id] }),
+export const quotesRelations = relations(quotes, ({ one }) => ({
+  request: one(requests, { fields: [quotes.requestId], references: [requests.id] }),
 }));
 
 export const contractsRelations = relations(contracts, ({ one, many }) => ({
   request: one(requests, { fields: [contracts.requestId], references: [requests.id] }),
-  offer: one(offers, { fields: [contracts.offerId], references: [offers.id] }),
+  quote: one(quotes, { fields: [contracts.quoteId], references: [quotes.id] }),
   student: one(users, { fields: [contracts.studentId], references: [users.id], relationName: 'student' }),
   helper: one(users, { fields: [contracts.helperId], references: [users.id], relationName: 'helper' }),
   messages: many(messages),
@@ -344,6 +420,8 @@ export const reviewsRelations = relations(reviews, ({ one }) => ({
 export type User = typeof users.$inferSelect;
 export type Subject = typeof subjects.$inferSelect;
 export type Request = typeof requests.$inferSelect;
-export type Offer = typeof offers.$inferSelect;
+export type Quote = typeof quotes.$inferSelect;
 export type Contract = typeof contracts.$inferSelect;
 export type Message = typeof messages.$inferSelect;
+export type Currency = (typeof currencyEnum.enumValues)[number];
+export type SolvedProblem = typeof solvedProblems.$inferSelect;

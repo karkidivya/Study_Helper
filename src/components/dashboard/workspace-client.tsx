@@ -40,7 +40,7 @@ export function Composer({ contractId, canDeliver }: { contractId: string; canDe
     const res = await sendMessageAction(prev, fd);
     if (res?.error) toast.error(res.error);
     if (res?.ok) {
-      if (fd.get('deliver') === '1') toast.success('Delivered! The student has been notified.');
+      if (fd.get('deliver') === '1') toast.success('Shared! The student has been notified.');
       setDeliver(false);
       setKey((k) => k + 1);
     }
@@ -55,7 +55,7 @@ export function Composer({ contractId, canDeliver }: { contractId: string; canDe
         <div className="mb-3 inline-flex rounded-lg border bg-card p-0.5 text-xs font-medium">
           <button type="button" onClick={() => setDeliver(false)} className={cn('rounded-md px-3 py-1.5', !deliver && 'bg-primary text-primary-foreground')}>Message</button>
           <button type="button" onClick={() => setDeliver(true)} className={cn('inline-flex items-center gap-1 rounded-md px-3 py-1.5', deliver && 'bg-success text-success-foreground')}>
-            <PackageCheck className="h-3.5 w-3.5" /> Deliver work
+            <PackageCheck className="h-3.5 w-3.5" /> Share work
           </button>
         </div>
       )}
@@ -63,7 +63,7 @@ export function Composer({ contractId, canDeliver }: { contractId: string; canDe
         name="body"
         rows={deliver ? 4 : 2}
         className="min-h-0 resize-none bg-background"
-        placeholder={deliver ? 'Summarise what you’re delivering and how the student should use it…' : 'Write a message…'}
+        placeholder={deliver ? 'Summarise what you’re sharing (notes, worked examples, feedback) and how the student should use it…' : 'Write a message…'}
         onKeyDown={(e) => {
           if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) formRef.current?.requestSubmit();
         }}
@@ -71,10 +71,10 @@ export function Composer({ contractId, canDeliver }: { contractId: string; canDe
       <div className="mt-2 flex items-start justify-between gap-3">
         <div className="min-w-0 flex-1"><AttachmentsInput compact /></div>
         <SubmitButton size="sm" variant={deliver ? 'success' : 'default'} className="h-9 shrink-0" pendingText="Sending">
-          {deliver ? <><PackageCheck className="h-4 w-4" /> Deliver</> : <><Send className="h-4 w-4" /> Send</>}
+          {deliver ? <><PackageCheck className="h-4 w-4" /> Share</> : <><Send className="h-4 w-4" /> Send</>}
         </SubmitButton>
       </div>
-      <p className="mt-1.5 text-[11px] text-muted-foreground">⌘/Ctrl + Enter to send. Keep all communication here — it protects you if there’s a dispute.</p>
+      <p className="mt-1.5 text-[11px] text-muted-foreground">⌘/Ctrl + Enter to send. Keep all communication here — it helps our support team if anything goes wrong.</p>
     </form>
   );
 }
@@ -97,14 +97,14 @@ export function StudentDeliveryActions({ contractId, revisionsLeft }: { contract
 
   return (
     <div className="rounded-xl border-2 border-success/30 bg-success/[0.04] p-5">
-      <p className="flex items-center gap-2 font-semibold"><PackageCheck className="h-5 w-5 text-success" /> Delivery ready for review</p>
-      <p className="mt-1 text-sm text-muted-foreground">Approving releases the payment to your helper. Not quite right? Ask for a revision ({revisionsLeft} left).</p>
+      <p className="flex items-center gap-2 font-semibold"><PackageCheck className="h-5 w-5 text-success" /> Your tutor shared their work</p>
+      <p className="mt-1 text-sm text-muted-foreground">Happy with it? Mark the job complete. Still unclear on something? Ask for a follow-up ({revisionsLeft} left).</p>
       {mode === 'revision' ? (
         <div className="mt-4 space-y-2">
           <Textarea rows={3} value={note} onChange={(e) => setNote(e.target.value)} placeholder="What should be changed or explained further?" />
           <div className="flex gap-2">
-            <Button size="sm" disabled={pending} onClick={() => run(() => requestRevisionAction(contractId, note), 'Revision requested')}>
-              {pending && <Loader2 className="h-3.5 w-3.5 animate-spin" />} Send revision request
+            <Button size="sm" disabled={pending} onClick={() => run(() => requestRevisionAction(contractId, note), 'Follow-up requested')}>
+              {pending && <Loader2 className="h-3.5 w-3.5 animate-spin" />} Send follow-up request
             </Button>
             <Button size="sm" variant="ghost" onClick={() => setMode('none')}>Cancel</Button>
           </div>
@@ -114,12 +114,12 @@ export function StudentDeliveryActions({ contractId, revisionsLeft }: { contract
           <Button
             variant="success"
             disabled={pending}
-            onClick={() => confirm('Approve and release payment to the helper?') && run(() => approveDeliveryAction(contractId), 'Approved — thank you!')}
+            onClick={() => confirm('Mark this job as complete?') && run(() => approveDeliveryAction(contractId), 'Marked complete — thank you!')}
           >
-            {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />} Approve & release payment
+            {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />} Mark complete
           </Button>
           {revisionsLeft > 0 && (
-            <Button variant="outline" onClick={() => setMode('revision')}><RotateCcw className="h-4 w-4" /> Request revision</Button>
+            <Button variant="outline" onClick={() => setMode('revision')}><RotateCcw className="h-4 w-4" /> Ask for a follow-up</Button>
           )}
         </div>
       )}

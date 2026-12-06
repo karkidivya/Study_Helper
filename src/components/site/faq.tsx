@@ -2,28 +2,32 @@ import { ChevronDown } from 'lucide-react';
 
 export const FAQS: [string, string][] = [
   [
-    'Is this allowed by my school or university?',
-    'We are a learning platform: helpers explain concepts, tutor you live, give feedback on your drafts, proofread, and guide your projects. Submitting someone else’s work as your own breaks most academic codes — and our Academic Integrity Policy. Use what you learn to produce your own work.',
+    'Is this allowed by my university?',
+    'We provide learning support: our tutors explain concepts, teach you live, give feedback on your own drafts and guide your projects. We don’t write assessed work for you to submit — that would break your university’s rules and our Academic Integrity Policy. Use what you learn to produce your own work.',
   ],
   [
-    'How much does it cost?',
-    'Posting a request is free. You set a budget range, helpers send offers, and you choose. A small service fee is added at checkout, and that’s it — no subscriptions.',
+    'How does pricing work?',
+    'Every price is negotiable. Send us your problem with what you’d like to offer, in USD, AUD, NZD, GBP, EUR, NPR or INR. We accept your offer or reply with a quote, and you can counter up to three times. Nothing starts, and nothing is owed, until we both agree.',
   ],
   [
-    'When does the helper get paid?',
-    'Your payment is held in escrow when you hire. The helper is paid only after you approve their delivery. If something goes wrong, you can request a revision or open a dispute and our team will step in.',
+    'What kinds of assignments can you help with?',
+    'Mostly coding (debugging, code reviews, algorithms), essays and reports (planning, structure, argument and feedback on your draft), maths and problem sets, lab reports and projects. Browse our Solved problems to see how our tutors explain things.',
   ],
   [
-    'How are helpers verified?',
-    'Every helper submits their education, subjects and experience. Our team reviews each profile before they can send offers, and ratings from completed jobs keep quality visible.',
+    'Who will my tutor be?',
+    'A member of our team who specialises in your subject and level. Once the price is agreed we assign the best match and they join your private workspace. You can request a specific tutor from their profile, subject to availability.',
   ],
   [
-    'How do I pay?',
-    'We accept eSewa and Khalti. Payment details are processed by the gateway — we never see or store your wallet credentials.',
+    'How quickly will you reply to my offer?',
+    'Usually within a few hours. Our tutors cover Nepal, Australian, New Zealand, UK, European and US time zones, and every deadline is shown in your own local time.',
   ],
   [
-    'What if I’m not happy with the work?',
-    'You can request up to two revisions per job. If you still can’t agree, open a dispute from the job workspace and we’ll review the conversation and deliverables to reach a fair outcome, including refunds.',
+    'How do I sign in?',
+    'With your Google account — one click, no passwords. We only receive your name, email address and profile photo from Google.',
+  ],
+  [
+    'What if I’m not happy?',
+    'Every job includes up to two follow-ups. If something still isn’t right, open a dispute from your workspace and our support team will review the conversation and help put it right.',
   ],
 ];
 

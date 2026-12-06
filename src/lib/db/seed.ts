@@ -1,191 +1,127 @@
 /**
- * Demo data: subjects, verified helpers, students, open requests, offers, and
- * contracts in every state (with messages and reviews).
+ * Demo data: subjects, tutors, international students, requests at every stage
+ * of the price negotiation, and engagements in every state (with messages and reviews).
  *
  *   npm run db:seed            # adds data if the DB is empty
  *   npm run db:seed -- --reset # wipes all tables first
  *
- * Demo logins (password: password123):
- *   student@demo.test  ·  helper@demo.test  ·  pending-helper@demo.test
+ * Sign-in is Google-only. Outside production the login page also offers one-click
+ * demo logins for student@demo.test and helper@demo.test.
  */
 import { config } from 'dotenv';
 config({ path: ['.env.local', '.env'] });
 
-import bcrypt from 'bcryptjs';
 import { sql } from 'drizzle-orm';
 import { db } from './index';
-import { contracts, helperSubjects, messages, notifications, offers, requests, reviews, subjects, users, inquiries } from './schema';
+import {
+  contracts, helperSubjects, inquiries, messages, notifications, problemComments, problemRatings, quotes, requests, reviews, solvedProblems, subjects, users,
+} from './schema';
+import { SOLVED_PROBLEMS } from './seed-problems';
+import type { Currency } from './schema';
 
 const DAY = 86_400_000;
 const ago = (days: number) => new Date(Date.now() - days * DAY);
 const ahead = (days: number) => new Date(Date.now() + days * DAY);
-const rs = (n: number) => Math.round(n * 100);
+
+/** Rough FX from a USD base price, rounded to a friendly number, in minor units. */
+const FX: Record<Currency, number> = { USD: 1, AUD: 1.5, NZD: 1.65, GBP: 0.8, EUR: 0.92, NPR: 135, INR: 85 };
+const price = (usd: number, c: Currency) => Math.round((usd * FX[c]) / 5) * 5 * 100;
 
 const SUBJECTS = [
-  ['Mathematics', 'Sciences', 'Sigma', 'Algebra, calculus, statistics, linear algebra and discrete maths.'],
+  ['English & Writing', 'Humanities & Languages', 'PenLine', 'Essays, reports, theses, summaries, paraphrasing and referencing.'],
+  ['Computer Science', 'Engineering & IT', 'Code2', 'Programming, data structures, algorithms and databases.'],
+  ['Web Development', 'Engineering & IT', 'Globe', 'HTML, CSS, JavaScript, React, PHP, WordPress and deployment.'],
+  ['App Development', 'Engineering & IT', 'Smartphone', 'Android, iOS, Flutter and React Native apps.'],
+  ['Nursing & Health', 'Health Sciences', 'Stethoscope', 'Care plans, case studies, pharmacology, public health and anatomy.'],
+  ['Child & Early Childhood Education', 'Education', 'Baby', 'Child development, early learning, play-based pedagogy and education placements.'],
+  ['Education & Teaching', 'Education', 'School', 'Lesson plans, learning theories, reflective writing and curriculum.'],
+  ['Business Studies', 'Business & Management', 'Briefcase', 'Management, marketing, HR, strategy and case studies.'],
+  ['Mathematics', 'Sciences', 'Sigma', 'Algebra, calculus, linear algebra and discrete maths.'],
+  ['Statistics', 'Sciences', 'LineChart', 'Probability, inference, regression and statistical software.'],
+  ['Data Science', 'Engineering & IT', 'Database', 'Python, R, SQL, machine learning and data visualisation.'],
+  ['Electrical & Electronics', 'Engineering & IT', 'Cpu', 'Circuits, signals, microprocessors and control systems.'],
+  ['Civil Engineering', 'Engineering & IT', 'Building2', 'Structures, surveying, hydraulics and construction management.'],
+  ['Accounting', 'Business & Management', 'Calculator', 'Financial and management accounting, auditing, taxation.'],
+  ['Economics', 'Business & Management', 'LineChart', 'Micro, macro, econometrics and development economics.'],
+  ['Finance', 'Business & Management', 'Landmark', 'Corporate finance, investments, banking and financial markets.'],
+  ['Sociology & Psychology', 'Humanities & Languages', 'Brain', 'Social theory, research methods, developmental and cognitive psychology.'],
+  ['Law', 'Humanities & Languages', 'Scale', 'Contract, constitutional, criminal and business law.'],
   ['Physics', 'Sciences', 'Atom', 'Mechanics, electromagnetism, thermodynamics, modern physics.'],
   ['Chemistry', 'Sciences', 'FlaskConical', 'Organic, inorganic and physical chemistry, lab reports.'],
   ['Biology', 'Sciences', 'Dna', 'Cell biology, genetics, ecology, human physiology.'],
-  ['Computer Science', 'Engineering & IT', 'Code2', 'Programming, data structures, algorithms, databases, web development.'],
-  ['Electrical & Electronics', 'Engineering & IT', 'Cpu', 'Circuits, signals, microprocessors and control systems.'],
-  ['Civil Engineering', 'Engineering & IT', 'Building2', 'Structures, surveying, hydraulics and construction management.'],
-  ['Data Science', 'Engineering & IT', 'Database', 'Python, R, SQL, machine learning and data visualisation.'],
-  ['Accounting', 'Business & Management', 'Calculator', 'Financial and management accounting, auditing, taxation.'],
-  ['Economics', 'Business & Management', 'LineChart', 'Micro, macro, econometrics and development economics.'],
-  ['Business Studies', 'Business & Management', 'Briefcase', 'Management, marketing, HR, strategy and case studies.'],
-  ['Finance', 'Business & Management', 'Landmark', 'Corporate finance, investments, banking and financial markets.'],
-  ['English & Writing', 'Humanities & Languages', 'PenLine', 'Essays, literature, academic writing, grammar and referencing.'],
-  ['Nepali', 'Humanities & Languages', 'Languages', 'Nepali grammar, literature and composition.'],
-  ['Law', 'Humanities & Languages', 'Scale', 'Constitutional, contract, criminal and business law.'],
-  ['Sociology & Psychology', 'Humanities & Languages', 'Brain', 'Social theory, research methods, developmental and cognitive psychology.'],
-  ['Nursing & Health', 'Health Sciences', 'Stethoscope', 'Nursing care, pharmacology, public health and anatomy.'],
   ['Environmental Science', 'Health Sciences', 'Leaf', 'Ecology, climate, environmental policy and impact assessment.'],
 ] as const;
 
-type HelperSeed = {
-  name: string;
-  email?: string;
-  headline: string;
-  bio: string;
-  education: string;
-  years: number;
-  rate: number;
-  subjects: string[];
-  institution: string;
-  languages?: string;
-};
+type TutorSeed = { name: string; email?: string; headline: string; bio: string; education: string; years: number; subjects: string[]; institution: string; languages?: string };
 
-const HELPERS: HelperSeed[] = [
+/** Our tutor team: engineering graduates from Pulchowk, Thapathali and Kathmandu University. */
+const TUTORS: TutorSeed[] = [
   {
-    name: 'Dr. Prakash Adhikari', email: 'helper@demo.test', headline: 'PhD Mathematics · 12 years teaching calculus & statistics',
-    bio: 'I teach mathematics at university level and have helped hundreds of students go from “I don’t get it” to confidently solving problems on their own.\n\nMy approach: we start from what you already know, work through carefully chosen examples together, and I leave you with a short summary sheet for revision. I specialise in calculus, differential equations, linear algebra and introductory statistics.',
-    education: 'PhD Mathematics, Kathmandu University', years: 12, rate: 1200, subjects: ['Mathematics', 'Physics', 'Data Science'], institution: 'Kathmandu University',
+    name: 'Aashish Shrestha', email: 'helper@demo.test',
+    headline: 'BE Computer Engineering, Pulchowk Campus · Coding, websites & app development',
+    bio: 'I graduated in Computer Engineering from Pulchowk Campus (IOE) and have spent five years as a software engineer and part-time programming tutor.\n\nI help with C, C++, Java and Python, websites (HTML, CSS, JavaScript, React, PHP) and Android/Flutter apps: finding the bug in your code, understanding data structures and algorithms, planning projects and writing documentation. I explain with small examples and traces, so you can fix and extend your own code with confidence.',
+    education: 'BE Computer Engineering', years: 5, subjects: ['Computer Science', 'Web Development', 'App Development', 'Data Science'],
+    institution: 'Pulchowk Campus, IOE, Tribhuvan University', languages: 'English, Nepali, Hindi',
   },
   {
-    name: 'Nisha Gurung', headline: 'MSc Applied Maths · Patient tutor for +2 and Bachelor’s',
-    bio: 'I love making maths feel approachable. I’ve tutored +2 and bachelor’s students for six years, focusing on step-by-step explanations and plenty of practice. Students tell me I’m patient — I never mind explaining something a third way.',
-    education: 'MSc Applied Mathematics, Tribhuvan University', years: 6, rate: 800, subjects: ['Mathematics', 'Economics'], institution: 'Tribhuvan University',
+    name: 'Sneha Maharjan',
+    headline: 'BE Electronics & Communication, Thapathali Campus · Circuits, signals & MATLAB',
+    bio: 'Electronics, communication and information engineer from Thapathali Campus (IOE). I tutor circuit analysis, signals and systems, digital logic and microcontrollers, and help students with MATLAB and lab reports.\n\nMy approach: work through one problem carefully, then you try a similar one while I watch and give hints.',
+    education: 'BE Electronics, Communication & Information Engineering', years: 4, subjects: ['Electrical & Electronics', 'Physics', 'Mathematics'],
+    institution: 'Thapathali Campus, IOE, Tribhuvan University',
   },
   {
-    name: 'Rohan Shrestha', headline: 'Senior Software Engineer · Python, Java, DSA & web dev',
-    bio: 'Software engineer with 8 years in industry. I help students understand programming concepts, debug their own code, and design clean solutions. I do code reviews and live walkthroughs — you’ll understand every line of your project.',
-    education: 'BE Computer Engineering, Pulchowk Campus', years: 8, rate: 1500, subjects: ['Computer Science', 'Data Science'], institution: 'Pulchowk Campus, IOE',
-  },
-  {
-    name: 'Sarita Thapa', headline: 'Chartered Accountant · Financial & management accounting',
-    bio: 'Practising CA who enjoys teaching. I help BBS, BBA and CA foundation students with journal entries, financial statements, costing and taxation — using real-world examples from my practice.',
-    education: 'Chartered Accountant (ICAN), MBS', years: 9, rate: 1300, subjects: ['Accounting', 'Finance', 'Business Studies'], institution: 'ICAN',
-  },
-  {
-    name: 'Aayush Karki', headline: 'MA English · Academic writing, essays & referencing',
-    bio: 'I teach academic writing: structuring arguments, paragraphing, clarity and APA/Harvard referencing. I give detailed, line-by-line feedback on your drafts so your writing improves with every assignment.',
-    education: 'MA English Literature, Tribhuvan University', years: 7, rate: 900, subjects: ['English & Writing', 'Sociology & Psychology'], institution: 'Tribhuvan University', languages: 'English, Nepali, Hindi',
-  },
-  {
-    name: 'Dr. Meera Joshi', headline: 'PhD Chemistry · Organic chemistry made logical',
-    bio: 'Organic chemistry is a language — once you understand the grammar (mechanisms), everything clicks. I’ve taught chemistry for over a decade at +2 and university level, and I also help with lab report structure and data analysis.',
-    education: 'PhD Chemistry, University of Delhi', years: 11, rate: 1400, subjects: ['Chemistry', 'Biology'], institution: 'Tri-Chandra Campus',
-  },
-  {
-    name: 'Bikash Rai', headline: 'Civil Engineer · Structural analysis & AutoCAD',
-    bio: 'Practising civil engineer and part-time lecturer. I help with structural analysis, surveying calculations, estimation and AutoCAD drawings, focusing on understanding the method rather than just the answer.',
-    education: 'ME Structural Engineering, Pulchowk Campus', years: 5, rate: 1100, subjects: ['Civil Engineering', 'Mathematics'], institution: 'Pulchowk Campus, IOE',
-  },
-  {
-    name: 'Anjali Maharjan', headline: 'Economist · Micro, macro & econometrics with Stata/R',
-    bio: 'Research economist who loves teaching. I specialise in econometrics — regressions, interpreting output, and writing up results — plus intermediate micro and macro theory.',
-    education: 'MA Economics, South Asian University', years: 6, rate: 1200, subjects: ['Economics', 'Data Science', 'Finance'], institution: 'Policy research institute',
-  },
-  {
-    name: 'Sunil Poudel', headline: 'Physics lecturer · Mechanics, E&M and +2 board prep',
-    bio: 'I’ve taught physics to +2 and BSc students for 10 years. Expect clear diagrams, intuition first, then the maths. I’m especially good at exam preparation and past-paper practice.',
-    education: 'MSc Physics, Tribhuvan University', years: 10, rate: 900, subjects: ['Physics', 'Mathematics'], institution: 'Amrit Campus',
-  },
-  {
-    name: 'Kritika Basnet', headline: 'Registered Nurse & educator · Nursing care plans & pharmacology',
-    bio: 'Registered nurse with clinical and teaching experience. I help nursing students understand care plans, pharmacology and anatomy, and prepare for practical and licensing exams.',
-    education: 'MN (Master of Nursing), BPKIHS', years: 7, rate: 1000, subjects: ['Nursing & Health', 'Biology'], institution: 'BPKIHS',
-  },
-  {
-    name: 'Advocate Ramesh Bhattarai', headline: 'Advocate · Contract, constitutional & business law',
-    bio: 'Practising advocate and visiting faculty. I help law students understand cases, structure legal arguments (IRAC), and prepare for exams and moots.',
-    education: 'LLM, Kathmandu School of Law', years: 9, rate: 1500, subjects: ['Law', 'Business Studies'], institution: 'Kathmandu School of Law',
-  },
-  {
-    name: 'Pooja Lama', headline: 'Data analyst · Python, SQL, Excel & dashboards',
-    bio: 'Data analyst at a fintech company. I help students learn pandas, SQL and visualisation, and guide data projects end to end — from cleaning the dataset to presenting insights.',
-    education: 'MSc Data Science, Kathmandu University', years: 4, rate: 1100, subjects: ['Data Science', 'Computer Science'], institution: 'Kathmandu University',
+    name: 'Rohan Karki',
+    headline: 'BE Civil Engineering, Kathmandu University · Essays, reports, theses & presentations',
+    bio: 'Civil engineer from Kathmandu University School of Engineering, Dhulikhel. Writing technical reports taught me how to structure an argument, and that’s what I teach: planning essays and reports, structuring a thesis, summarising and paraphrasing sources in your own words, referencing correctly and preparing presentations.\n\nI give detailed comments on your own drafts and explain every suggestion. I never rewrite your work for you.',
+    education: 'BE Civil Engineering', years: 6, subjects: ['English & Writing', 'Business Studies', 'Civil Engineering', 'Statistics'],
+    institution: 'Kathmandu University School of Engineering, Dhulikhel',
   },
 ];
 
-const STUDENTS = [
-  ['Sita Sharma', 'student@demo.test', 'Kathmandu University'],
-  ['Aashma Khadka', undefined, 'Tribhuvan University'],
-  ['Rajan Thapa', undefined, 'Pulchowk Campus'],
-  ['Manisha Gautam', undefined, 'Pokhara University'],
-  ['Kiran Bista', undefined, 'Purbanchal University'],
-  ['Sneha Pandey', undefined, 'St. Xavier’s College'],
-  ['Ujjwal Dahal', undefined, 'Kathmandu Model College'],
-  ['Pratiksha Rana', undefined, 'Tribhuvan University'],
-] as const;
-
-type RequestSeed = {
-  student: number; subject: string; title: string; description: string;
-  level: 'school' | 'plus2' | 'bachelors' | 'masters' | 'phd' | 'professional';
-  helpType: 'tutoring' | 'explanation' | 'proofreading' | 'project_guidance' | 'research' | 'exam_prep' | 'coding_help';
-  budget: [number, number]; postedDaysAgo: number; deadlineDays: number;
-};
-
-const OPEN_REQUESTS: RequestSeed[] = [
-  { student: 0, subject: 'Mathematics', level: 'bachelors', helpType: 'explanation', budget: [1500, 3000], postedDaysAgo: 0.1, deadlineDays: 3,
-    title: 'Help me understand Laplace transforms for solving ODEs',
-    description: 'I can do the basic transforms from the table but I get completely lost with partial fractions and applying initial conditions. I need someone to walk me through 4–5 worked examples and explain the method so I can do my problem set myself. Bonus if you can explain when to use Laplace vs. other methods.' },
-  { student: 1, subject: 'Economics', level: 'bachelors', helpType: 'tutoring', budget: [2000, 4000], postedDaysAgo: 0.3, deadlineDays: 5,
-    title: 'Econometrics: interpreting multiple regression output in Stata',
-    description: 'I ran a regression for my project (household income vs education, age, location dummies) but I don’t know how to interpret the coefficients, p-values and R². I also don’t understand heteroskedasticity tests. Looking for 2 live sessions to understand the output and how to write it up properly.' },
-  { student: 2, subject: 'Computer Science', level: 'bachelors', helpType: 'coding_help', budget: [2500, 5000], postedDaysAgo: 0.6, deadlineDays: 4,
-    title: 'Code review & debugging for my Java library management project',
-    description: 'My Java Swing project compiles but the search function returns duplicates and the database connection sometimes fails. I want someone to review my code with me, explain what’s wrong, and teach me better structure (I think my classes are messy). I’ll share the GitHub repo.' },
-  { student: 3, subject: 'Accounting', level: 'bachelors', helpType: 'explanation', budget: [1000, 2000], postedDaysAgo: 1, deadlineDays: 2,
-    title: 'Explain consolidation of financial statements (BBS 3rd year)',
-    description: 'Our chapter on holding company accounts is very confusing — goodwill, minority interest, and inter-company eliminations. I need clear explanations with one full worked example so I can solve the exercises in the textbook.' },
-  { student: 4, subject: 'English & Writing', level: 'masters', helpType: 'proofreading', budget: [2000, 3500], postedDaysAgo: 1.4, deadlineDays: 6,
-    title: 'Feedback and proofreading on my 4,000-word thesis chapter',
-    description: 'I’ve written my literature review chapter and need detailed feedback on structure, flow, academic tone, and APA 7 referencing. Please use tracked changes and comments so I can learn from the edits — I don’t want it rewritten, just improved and explained.' },
-  { student: 5, subject: 'Chemistry', level: 'plus2', helpType: 'exam_prep', budget: [800, 1500], postedDaysAgo: 2, deadlineDays: 7,
-    title: '+2 board exam prep: organic chemistry reactions and mechanisms',
-    description: 'Board exams are in a month and I keep mixing up named reactions (Aldol, Cannizzaro, Reimer–Tiemann…). I’d like a revision plan, a summary chart, and practice questions with explanations.' },
-  { student: 6, subject: 'Data Science', level: 'bachelors', helpType: 'project_guidance', budget: [3000, 6000], postedDaysAgo: 2.5, deadlineDays: 10,
-    title: 'Guidance on my machine learning project (house price prediction)',
-    description: 'Final-year project. I have a dataset of Kathmandu house listings. I need guidance on cleaning the data, choosing features, comparing models (linear regression vs random forest) and evaluating them properly. Weekly check-ins would be ideal.' },
-  { student: 7, subject: 'Law', level: 'bachelors', helpType: 'explanation', budget: [1500, 2500], postedDaysAgo: 3, deadlineDays: 4,
-    title: 'Understanding doctrine of basic structure — case analysis help',
-    description: 'I have to analyse a constitutional case and I don’t fully understand the basic structure doctrine and how it has been applied in South Asian jurisprudence. I need an explanation and help structuring my analysis using IRAC.' },
-  { student: 0, subject: 'Physics', level: 'bachelors', helpType: 'tutoring', budget: [1200, 2500], postedDaysAgo: 3.5, deadlineDays: 5,
-    title: 'Live tutoring: Gauss’s law and electric flux problems',
-    description: 'I understand the formula but not how to choose a Gaussian surface. Looking for one or two video sessions going through problems with spheres, cylinders and planes of charge.' },
-  { student: 1, subject: 'Nursing & Health', level: 'bachelors', helpType: 'explanation', budget: [1000, 2000], postedDaysAgo: 4, deadlineDays: 6,
-    title: 'Writing nursing care plans — NANDA diagnoses explained',
-    description: 'I need help understanding how to write nursing care plans (assessment, diagnosis, goals, interventions, rationale) for a diabetic patient case study. Please explain with an example different from my case.' },
-  { student: 2, subject: 'Civil Engineering', level: 'bachelors', helpType: 'explanation', budget: [1500, 3000], postedDaysAgo: 5, deadlineDays: 8,
-    title: 'Moment distribution method for continuous beams',
-    description: 'Our structural analysis course covers moment distribution and I keep getting the distribution factors and carry-over wrong. I want a clear explanation and a couple of solved examples.' },
-  { student: 3, subject: 'Business Studies', level: 'bachelors', helpType: 'project_guidance', budget: [2000, 4000], postedDaysAgo: 6, deadlineDays: 9,
-    title: 'Internship report structure and SWOT analysis guidance',
-    description: 'I completed my internship at a commercial bank and need to write the report. I need guidance on structure, how to do a proper SWOT analysis, and feedback on my draft sections as I write them.' },
+const STUDENTS: { name: string; email?: string; institution: string; country: string; currency: Currency; timezone: string }[] = [
+  { name: 'Olivia Bennett', email: 'student@demo.test', institution: 'University of Sydney', country: 'Australia', currency: 'AUD', timezone: 'Australia/Sydney' },
+  { name: 'Liam Walker', institution: 'Monash University', country: 'Australia', currency: 'AUD', timezone: 'Australia/Melbourne' },
+  { name: 'Aroha Ngata', institution: 'University of Auckland', country: 'New Zealand', currency: 'NZD', timezone: 'Pacific/Auckland' },
+  { name: 'James Whitfield', institution: 'University of Leeds', country: 'United Kingdom', currency: 'GBP', timezone: 'Europe/London' },
+  { name: 'Sophie Keller', institution: 'TU Munich', country: 'Germany', currency: 'EUR', timezone: 'Europe/Berlin' },
+  { name: 'Emma Collins', institution: 'Boston University', country: 'United States', currency: 'USD', timezone: 'America/New_York' },
+  { name: 'Daniel O’Brien', institution: 'Trinity College Dublin', country: 'Ireland', currency: 'EUR', timezone: 'Europe/Dublin' },
+  { name: 'Chloe Martin', institution: 'University of Toronto', country: 'Canada', currency: 'USD', timezone: 'America/Toronto' },
+  { name: 'Sujan Tamang', institution: 'Kathmandu University', country: 'Nepal', currency: 'NPR', timezone: 'Asia/Kathmandu' },
 ];
 
-const OFFER_MESSAGES = [
-  'Hi! This is exactly the kind of topic I teach every semester. I’d start by checking what you already know, then work through carefully chosen examples with you step by step. You’ll get a short summary sheet at the end so you can revise on your own.',
-  'Happy to help. I’ll explain the underlying concept first, then we’ll do two or three examples together, and finally you’ll try one while I guide you. I can also do a quick video call if that’s easier for you.',
-  'I have a lot of experience with this at your level. My plan: (1) clarify the theory with a simple analogy, (2) walk through a full example, (3) review your approach on the problem set and point out where you’re going wrong.',
+type Level = 'high_school' | 'undergraduate' | 'postgraduate' | 'phd' | 'professional';
+import type { HelpType } from '../constants';
+/** offerUsd: what the student offers, converted to their currency. */
+type RequestSeed = { student: number; subject: string; level: Level; helpType: HelpType; offerUsd: number; postedDaysAgo: number; deadlineDays: number; title: string; description: string };
+
+/** Requests still being priced, at each stage of the negotiation. */
+const NEW_REQUESTS: RequestSeed[] = [
+  { student: 1, subject: 'Computer Science', level: 'undergraduate', helpType: 'coding', offerUsd: 60, postedDaysAgo: 0.1, deadlineDays: 4,
+    title: 'Code review & debugging walkthrough for my Java library project',
+    description: 'My Java project compiles but the search function returns duplicates and the database connection sometimes fails. I want someone to review my code with me, explain what’s wrong, and teach me better structure. I’ll share the GitHub repo.' },
+  { student: 2, subject: 'English & Writing', level: 'undergraduate', helpType: 'essay', offerUsd: 45, postedDaysAgo: 0.3, deadlineDays: 5,
+    title: 'Feedback on the structure of my literature review',
+    description: 'I’ve drafted a 2,500-word literature review on remote work and wellbeing. My tutor says it reads like a list of summaries. I’d like feedback on how to group the sources into themes and make it more analytical. I’ll upload my draft.' },
+  { student: 3, subject: 'Electrical & Electronics', level: 'undergraduate', helpType: 'problem_set', offerUsd: 40, postedDaysAgo: 0.6, deadlineDays: 3,
+    title: 'Explain Thevenin equivalents with a few worked examples',
+    description: 'I can follow the lecture examples but get lost when there’s a dependent source. I need clear explanations with worked examples different from my problem set, so I can do the exercises myself.' },
+  { student: 8, subject: 'Computer Science', level: 'undergraduate', helpType: 'project', offerUsd: 35, postedDaysAgo: 0.2, deadlineDays: 10,
+    title: 'Guidance on database design for my semester project (library system)',
+    description: 'Our semester project is a library management system in PHP and MySQL. I’ve drafted an ER diagram but I’m not sure about the relationships between members, books and loans. I’d like someone to review my design and explain normalisation so I can fix it myself.' },
+];
+
+const OFFER_NOTES = [
+  'Two 60-minute live sessions: first on the concepts with worked examples, second reviewing your own attempts. Includes a one-page summary sheet.',
+  'One live walkthrough plus written feedback on your approach. Your tutor will send a short plan before the session.',
 ];
 
 async function main() {
   const reset = process.argv.includes('--reset');
   if (reset) {
     console.log('Resetting tables…');
-    await db.execute(sql`truncate table reviews, messages, contracts, offers, requests, helper_subjects, notifications, inquiries, subjects, users restart identity cascade`);
+    await db.execute(sql`truncate table problem_comments, problem_ratings, solved_problems, reviews, messages, contracts, quotes, requests, helper_subjects, notifications, inquiries, subjects, users restart identity cascade`);
   } else {
     const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(users);
     if (n > 0) {
@@ -194,8 +130,6 @@ async function main() {
     }
   }
 
-  const passwordHash = await bcrypt.hash('password123', 10);
-
   console.log('Subjects…');
   const subjectRows = await db
     .insert(subjects)
@@ -203,151 +137,151 @@ async function main() {
     .returning();
   const subjectId = (name: string) => subjectRows.find((s) => s.name === name)!.id;
 
-  console.log('Helpers…');
-  const helperRows = await db
+  console.log('Tutors…');
+  const tutorRows = await db
     .insert(users)
     .values(
-      HELPERS.map((h, i) => ({
+      TUTORS.map((h, i) => ({
         name: h.name,
-        email: h.email ?? `${h.name.toLowerCase().replace(/^(dr|advocate)\.?\s+/, '').replace(/[^a-z]+/g, '.')}@demo.test`,
-        passwordHash,
+        email: h.email ?? `${h.name.toLowerCase().replace(/^dr\.?\s+/, '').replace(/[^a-z]+/g, '.')}@demo.test`,
         role: 'helper' as const,
         helperStatus: 'approved' as const,
         headline: h.headline,
         bio: h.bio,
         education: h.education,
         yearsExperience: h.years,
-        hourlyRate: rs(h.rate),
         institution: h.institution,
         languages: h.languages ?? 'English, Nepali',
-        phone: `98${String(41000000 + i * 1234567).slice(0, 8)}`,
+        country: 'Other',
+        timezone: 'Asia/Kathmandu',
+        termsAcceptedAt: ago(400 - i * 25),
         createdAt: ago(400 - i * 25),
         lastSeenAt: ago(i * 0.05),
       }))
     )
     .returning();
-  await db.insert(helperSubjects).values(
-    HELPERS.flatMap((h, i) => h.subjects.map((s) => ({ helperId: helperRows[i].id, subjectId: subjectId(s) })))
-  );
-  // One helper waiting for verification, to demo the admin queue.
-  const [pendingHelper] = await db
-    .insert(users)
-    .values({
-      name: 'Deepak Yadav', email: 'pending-helper@demo.test', passwordHash, role: 'helper', helperStatus: 'pending',
-      headline: 'MSc Biology · Genetics and cell biology tutor',
-      bio: 'I recently completed my MSc in Biology and have tutored +2 students for three years. I enjoy breaking down genetics problems into simple steps and drawing clear diagrams.',
-      education: 'MSc Zoology, Tribhuvan University', yearsExperience: 3, hourlyRate: rs(700), phone: '9812345678', institution: 'Tribhuvan University',
-    })
-    .returning();
-  await db.insert(helperSubjects).values({ helperId: pendingHelper.id, subjectId: subjectId('Biology') });
+  await db.insert(helperSubjects).values(TUTORS.flatMap((h, i) => h.subjects.map((s) => ({ helperId: tutorRows[i].id, subjectId: subjectId(s) }))));
 
   console.log('Students…');
   const studentRows = await db
     .insert(users)
     .values(
-      STUDENTS.map(([name, email, institution], i) => ({
-        name,
-        email: email ?? `${name.toLowerCase().replace(/[^a-z]+/g, '.')}@demo.test`,
-        passwordHash,
+      STUDENTS.map((s, i) => ({
+        name: s.name,
+        email: s.email ?? `${s.name.toLowerCase().replace(/[^a-z]+/g, '.')}@demo.test`,
         role: 'student' as const,
-        institution,
+        institution: s.institution,
+        country: s.country,
+        currency: s.currency,
+        timezone: s.timezone,
+        termsAcceptedAt: ago(200 - i * 10),
         createdAt: ago(200 - i * 10),
       }))
     )
     .returning();
+  const cur = (student: number) => STUDENTS[student].currency;
 
-  const helpersFor = (subject: string) => HELPERS.map((h, i) => ({ h, row: helperRows[i] })).filter((x) => x.h.subjects.includes(subject));
-
-  console.log('Open requests & offers…');
-  for (const [idx, r] of OPEN_REQUESTS.entries()) {
-    const candidates = helpersFor(r.subject);
-    const offerCount = Math.min(candidates.length, idx % 4);
-    const [req] = await db
+  const insertRequest = async (r: RequestSeed, extra: Partial<typeof requests.$inferInsert> = {}) => {
+    const c = cur(r.student);
+    const [row] = await db
       .insert(requests)
       .values({
-        studentId: studentRows[r.student].id,
-        subjectId: subjectId(r.subject),
-        title: r.title,
-        description: r.description,
-        level: r.level,
-        helpType: r.helpType,
-        budgetMin: rs(r.budget[0]),
-        budgetMax: rs(r.budget[1]),
-        deadline: ahead(r.deadlineDays),
-        createdAt: ago(r.postedDaysAgo),
-        offerCount,
-        viewCount: 5 + idx * 7,
-        attachments: idx % 3 === 0 ? [{ url: 'https://example.com/brief.pdf', name: 'assignment-brief.pdf' }] : [],
+        studentId: studentRows[r.student].id, subjectId: subjectId(r.subject), title: r.title, description: r.description,
+        level: r.level, helpType: r.helpType, currency: c, offerAmount: price(r.offerUsd, c),
+        deadline: ahead(r.deadlineDays), createdAt: ago(r.postedDaysAgo), updatedAt: ago(r.postedDaysAgo),
+        attachments: r.helpType === 'coding' ? [{ url: 'https://example.com/brief.pdf', name: 'assignment-brief.pdf' }] : [],
+        ...extra,
       })
       .returning();
-    if (offerCount) {
-      await db.insert(offers).values(
-        candidates.slice(0, offerCount).map((c, j) => ({
-          requestId: req.id,
-          helperId: c.row.id,
-          amount: rs(Math.round((r.budget[0] + ((r.budget[1] - r.budget[0]) * (j + 1)) / (offerCount + 1)) / 100) * 100),
-          deliveryDays: 2 + j,
-          message: OFFER_MESSAGES[j % OFFER_MESSAGES.length],
-          createdAt: new Date(req.createdAt.getTime() + (j + 1) * 3600_000 * 0.4),
-        }))
-      );
-    }
+    return row;
+  };
+  /** The student's opening offer, which starts every negotiation thread. */
+  const insertOffer = (r: { id: string; offerAmount: number; createdAt: Date }, status: 'pending' | 'accepted' | 'countered' | 'rejected', respondedDaysAgo?: number) =>
+    db.insert(quotes).values({
+      requestId: r.id, author: 'student', amount: r.offerAmount, turnaroundDays: 3, status, createdAt: r.createdAt,
+      respondedAt: respondedDaysAgo === undefined ? null : ago(respondedDaysAgo),
+    }).returning();
+
+  console.log('Requests awaiting a quote…');
+  for (const r of NEW_REQUESTS) await insertOffer(await insertRequest(r), 'pending');
+
+  console.log('A counter-offer waiting on the team…');
+  {
+    const r = await insertRequest(
+      { student: 4, subject: 'Chemistry', level: 'undergraduate', helpType: 'exam_prep', offerUsd: 60, postedDaysAgo: 1.2, deadlineDays: 9,
+        title: 'Exam prep: organic reaction mechanisms',
+        description: 'Exams are in three weeks and I keep mixing up named reactions (aldol, Cannizzaro, Diels–Alder…). I’d like a revision plan, a summary chart and practice questions with explanations.' },
+      { status: 'countered', counterCount: 1 }
+    );
+    await insertOffer(r, 'countered', 1);
+    await db.insert(quotes).values([
+      { requestId: r.id, author: 'team', amount: price(95, 'EUR'), turnaroundDays: 7, note: 'A two-week revision plan, a mechanism summary chart and 20 practice questions with worked explanations, plus one live review session.', status: 'countered', createdAt: ago(1), respondedAt: ago(0.5) },
+      { requestId: r.id, author: 'student', amount: price(70, 'EUR'), turnaroundDays: 7, note: 'Could we skip the live session to bring the price down?', status: 'pending', createdAt: ago(0.5) },
+    ]);
   }
 
-  console.log('Completed contracts & reviews…');
+  console.log('A declined request (integrity)…');
+  const declined = await insertRequest(
+    { student: 5, subject: 'English & Writing', level: 'undergraduate', helpType: 'essay', offerUsd: 120, postedDaysAgo: 3, deadlineDays: 2,
+      title: 'Write my 2,000-word essay on The Great Gatsby',
+      description: 'I need a complete 2,000-word essay on the American Dream in The Great Gatsby, with references, ready to submit by Friday.' },
+    { status: 'declined', declineReason: 'This asks us to write an assessed essay for submission, which our Academic Integrity Policy doesn’t allow. We’d be glad to help you plan your argument and give feedback on your own draft — submit a new request for that.' }
+  );
+  await insertOffer(declined, 'rejected', 2.8);
+
+  console.log('Completed engagements & reviews…');
+  const HISTORY_TYPES: Record<string, HelpType> = {
+    'Computer Science': 'coding', 'Data Science': 'coding', 'Web Development': 'website', 'App Development': 'app_development',
+    'English & Writing': 'essay', 'Business Studies': 'report', 'Civil Engineering': 'lab_report',
+  };
+  const HISTORY_TITLES: Partial<Record<HelpType, string[]>> = {
+    coding: ['Debugging my Python sorting assignment', 'Understanding recursion in my C++ lab', 'Code review of my SQL queries'],
+    essay: ['Feedback on my argumentative essay draft', 'Planning a report on sustainable cities', 'Harvard referencing check on my draft'],
+    problem_set: ['Walkthrough of a similar problem set', 'Exam revision: worked examples', 'Explaining the method step by step'],
+    lab_report: ['Discussion section feedback for my lab report', 'Structuring a surveying field report'],
+    project: ['Planning my capstone milestones'], exam_prep: ['Exam revision plan'], other: ['General study help'],
+    website: ['Fixing the layout of my React portfolio site', 'Understanding PHP sessions for my login page'],
+    app_development: ['Debugging navigation in my Flutter app', 'Understanding RecyclerView in my Android app'],
+    report: ['Feedback on my business case-study report', 'Structuring a SWOT analysis report'],
+  };
   const REVIEW_TEXT: [number, string][] = [
     [5, 'Explained everything so clearly. I finally understand the method and solved the rest of the problem set myself.'],
-    [5, 'Very patient and responsive. The summary notes were incredibly helpful for revision.'],
+    [5, 'Very patient and responsive across time zones. The summary notes were incredibly helpful for revision.'],
     [5, 'Went above and beyond — answered all my follow-up questions the same day.'],
-    [4, 'Good explanations and delivered on time. Would have liked one more example, but very helpful overall.'],
+    [4, 'Good explanations and on time. Would have liked one more example, but very helpful overall.'],
     [5, 'Best tutor I’ve worked with. Broke down a really confusing topic into simple steps.'],
-    [5, 'Gave detailed feedback on my draft and explained every suggestion. My writing has improved a lot.'],
+    [5, 'Gave detailed feedback on my own draft and explained every suggestion. My writing has improved a lot.'],
     [4, 'Knowledgeable and friendly. Helped me structure my project properly.'],
   ];
-  const completedPlan: { helper: number; student: number; subject: string; title: string; amount: number; daysAgo: number }[] = [];
-  HELPERS.forEach((h, hi) => {
-    const n = 2 + (hi % 4);
-    for (let k = 0; k < n; k++) {
-      completedPlan.push({
-        helper: hi,
-        student: (hi + k) % STUDENTS.length,
-        subject: h.subjects[k % h.subjects.length],
-        title: [`Walkthrough of ${h.subjects[k % h.subjects.length].toLowerCase()} problem set`, `Feedback session on ${h.subjects[k % h.subjects.length].toLowerCase()} coursework`, `Exam revision: ${h.subjects[k % h.subjects.length]}`][k % 3],
-        amount: Math.round((h.rate * (1.5 + (k % 3))) / 100) * 100,
-        daysAgo: 8 + hi * 9 + k * 17,
-      });
+  let n = 0;
+  for (const [ti, t] of TUTORS.entries()) {
+    const jobs = 2 + (ti % 4);
+    for (let k = 0; k < jobs; k++, n++) {
+      const student = (ti + k) % STUDENTS.length;
+      const c = cur(student);
+      const subj = t.subjects[k % t.subjects.length];
+      const daysAgo = 8 + ti * 9 + k * 17;
+      const usd = 50 + ((ti * 7 + k * 13) % 6) * 15;
+      const amount = price(usd, c);
+      const helpType = HISTORY_TYPES[subj] ?? 'problem_set';
+      const [req] = await db.insert(requests).values({
+        studentId: studentRows[student].id, subjectId: subjectId(subj),
+        title: (HISTORY_TITLES[helpType] ?? HISTORY_TITLES.problem_set!)[k % (HISTORY_TITLES[helpType] ?? HISTORY_TITLES.problem_set!).length],
+        description: 'I needed help understanding the core concepts and checking my own approach on the exercises.',
+        level: 'undergraduate', helpType, currency: c, offerAmount: amount,
+        deadline: ago(daysAgo - 3), status: 'completed', agreedAmount: amount, createdAt: ago(daysAgo), updatedAt: ago(daysAgo - 2),
+      }).returning();
+      // The team accepted the student's offer as it was.
+      const [q] = await insertOffer(req, 'accepted', daysAgo - 0.2);
+      const [ct] = await db.insert(contracts).values({
+        number: `SB-DEMO-${1000 + n}`, requestId: req.id, quoteId: q.id, studentId: studentRows[student].id, helperId: tutorRows[ti].id,
+        amount, currency: c, status: 'completed', dueAt: ago(daysAgo - 2), assignedAt: ago(daysAgo - 0.3),
+        deliveredAt: ago(daysAgo - 1.8), completedAt: ago(daysAgo - 2), createdAt: ago(daysAgo - 0.2), updatedAt: ago(daysAgo - 2),
+      }).returning();
+      const [rating, comment] = REVIEW_TEXT[n % REVIEW_TEXT.length];
+      await db.insert(reviews).values({ contractId: ct.id, studentId: ct.studentId, helperId: tutorRows[ti].id, rating, comment, createdAt: ago(daysAgo - 2.1) });
     }
-  });
-
-  for (const [i, p] of completedPlan.entries()) {
-    const [req] = await db
-      .insert(requests)
-      .values({
-        studentId: studentRows[p.student].id, subjectId: subjectId(p.subject), title: p.title,
-        description: 'I needed help understanding the core concepts and checking my approach on the exercises.',
-        level: 'bachelors', helpType: 'explanation', budgetMin: rs(p.amount * 0.8), budgetMax: rs(p.amount * 1.3),
-        deadline: ago(p.daysAgo - 3), status: 'completed', offerCount: 1, createdAt: ago(p.daysAgo),
-      })
-      .returning();
-    const [offer] = await db
-      .insert(offers)
-      .values({ requestId: req.id, helperId: helperRows[p.helper].id, amount: rs(p.amount), deliveryDays: 2, message: OFFER_MESSAGES[0], status: 'accepted', createdAt: ago(p.daysAgo - 0.1) })
-      .returning();
-    const fee = Math.round(rs(p.amount) * 0.1);
-    const [c] = await db
-      .insert(contracts)
-      .values({
-        number: `SB-DEMO-${String(1000 + i)}`, requestId: req.id, offerId: offer.id, studentId: studentRows[p.student].id, helperId: helperRows[p.helper].id,
-        amount: rs(p.amount), serviceFee: fee, total: rs(p.amount) + fee, status: 'completed', paymentMethod: i % 2 ? 'khalti' : 'esewa', paymentStatus: 'paid',
-        paymentReference: `DEMO${100000 + i}`, payoutStatus: p.daysAgo > 12 ? 'released' : 'held', dueAt: ago(p.daysAgo - 2), paidAt: ago(p.daysAgo - 0.2),
-        deliveredAt: ago(p.daysAgo - 1.8), completedAt: ago(p.daysAgo - 2), createdAt: ago(p.daysAgo - 0.2), updatedAt: ago(p.daysAgo - 2),
-      })
-      .returning();
-    const [rating, comment] = REVIEW_TEXT[i % REVIEW_TEXT.length];
-    await db.insert(reviews).values({ contractId: c.id, studentId: c.studentId, helperId: c.helperId, rating, comment, createdAt: ago(p.daysAgo - 2.1) });
   }
-
-  // Denormalised helper stats from the seeded reviews/contracts.
   await db.execute(sql`
     update users u set
       rating_avg = coalesce((select avg(rating) from reviews r where r.helper_id = u.id), 0),
@@ -355,57 +289,116 @@ async function main() {
       completed_count = (select count(*) from contracts c where c.helper_id = u.id and c.status = 'completed')
     where u.role = 'helper'`);
 
-  console.log('Live contracts for the demo accounts…');
-  const sita = studentRows[0];
-  const prakash = helperRows[0];
-  // 1) Active job with a conversation
+  console.log('Live data for the demo accounts…');
+  const olivia = studentRows[0];
+  const aashish = tutorRows[0];
+  const rohan = tutorRows[2];
+  const AUD = 'AUD' as const;
+
+  // 1) A quote waiting for Olivia — accept or counter.
   {
-    const [req] = await db.insert(requests).values({
-      studentId: sita.id, subjectId: subjectId('Mathematics'), title: 'Understanding eigenvalues and eigenvectors for my linear algebra course',
-      description: 'I can compute them mechanically but I don’t understand what they mean geometrically or why diagonalisation works. Need explanations and a few examples.',
-      level: 'bachelors', helpType: 'explanation', budgetMin: rs(1500), budgetMax: rs(2500), deadline: ahead(2), status: 'hired', offerCount: 1, createdAt: ago(2),
-    }).returning();
-    const [offer] = await db.insert(offers).values({ requestId: req.id, helperId: prakash.id, amount: rs(2000), deliveryDays: 3, message: OFFER_MESSAGES[2], status: 'accepted', createdAt: ago(1.9) }).returning();
-    const [c] = await db.insert(contracts).values({
-      number: 'SB-DEMO-2001', requestId: req.id, offerId: offer.id, studentId: sita.id, helperId: prakash.id, amount: rs(2000), serviceFee: rs(200), total: rs(2200),
-      status: 'active', paymentMethod: 'esewa', paymentStatus: 'paid', paymentReference: 'DEMO-ESEWA-1', dueAt: ahead(1.2), paidAt: ago(1.7), createdAt: ago(1.8), updatedAt: ago(0.2),
-    }).returning();
-    await db.insert(messages).values([
-      { contractId: c.id, kind: 'system', body: 'Sita Sharma accepted the offer of Rs 2,000. Work starts once payment is secured in escrow.', createdAt: ago(1.8) },
-      { contractId: c.id, kind: 'system', body: 'Payment of Rs 2,200 secured in escrow. The helper can start work now.', createdAt: ago(1.7) },
-      { contractId: c.id, senderId: prakash.id, body: 'Hi Sita! Thanks for choosing me. Could you share which textbook chapter you’re on and one problem you found confusing? I’ll tailor the examples to that.', createdAt: ago(1.6) },
-      { contractId: c.id, senderId: sita.id, body: 'Hi! We’re on chapter 5 (Lay’s Linear Algebra). Problem 5.3 #12 — I got the eigenvalues but have no idea what diagonalising actually does.', attachments: [{ url: 'https://example.com/problem-5-3.pdf', name: 'problem-5-3.pdf' }], createdAt: ago(1.5) },
-      { contractId: c.id, senderId: prakash.id, body: 'Perfect, that’s a great one to build intuition with. I’m preparing a short visual explanation (think of the matrix as stretching space along special directions) plus three worked examples. Expect it tomorrow.', createdAt: ago(0.2) },
-    ]);
-  }
-  // 2) Delivered job waiting for Sita's approval
-  {
-    const helper = helperRows[4]; // Aayush — writing
-    const [req] = await db.insert(requests).values({
-      studentId: sita.id, subjectId: subjectId('English & Writing'), title: 'Feedback on my argumentative essay structure (1,500 words)',
-      description: 'I want feedback on whether my thesis is clear, whether my paragraphs follow logically, and if my Harvard referencing is correct.',
-      level: 'bachelors', helpType: 'proofreading', budgetMin: rs(1000), budgetMax: rs(1800), deadline: ahead(1), status: 'hired', offerCount: 1, createdAt: ago(4),
-    }).returning();
-    const [offer] = await db.insert(offers).values({ requestId: req.id, helperId: helper.id, amount: rs(1400), deliveryDays: 2, message: OFFER_MESSAGES[1], status: 'accepted', createdAt: ago(3.9) }).returning();
-    const [c] = await db.insert(contracts).values({
-      number: 'SB-DEMO-2002', requestId: req.id, offerId: offer.id, studentId: sita.id, helperId: helper.id, amount: rs(1400), serviceFee: rs(140), total: rs(1540),
-      status: 'delivered', paymentMethod: 'khalti', paymentStatus: 'paid', paymentReference: 'DEMO-KHALTI-1', dueAt: ahead(0.5), paidAt: ago(3.7), deliveredAt: ago(0.4), createdAt: ago(3.8), updatedAt: ago(0.4),
-    }).returning();
-    await db.insert(messages).values([
-      { contractId: c.id, kind: 'system', body: 'Payment of Rs 1,540 secured in escrow. The helper can start work now.', createdAt: ago(3.7) },
-      { contractId: c.id, senderId: sita.id, body: 'Here’s my draft. Please focus on structure first!', attachments: [{ url: 'https://example.com/essay-draft.docx', name: 'essay-draft.docx' }], createdAt: ago(3.6) },
-      { contractId: c.id, senderId: helper.id, kind: 'delivery', body: 'Here’s your annotated draft with comments explaining each suggestion. Main points: (1) your thesis is strong but appears in paragraph 2 — move it to the end of your intro; (2) paragraphs 3 and 4 make the same argument and could merge; (3) four Harvard citations are missing page numbers. I’ve also added a one-page guide on topic sentences.', attachments: [{ url: 'https://example.com/essay-feedback.docx', name: 'essay-feedback-annotated.docx' }, { url: 'https://example.com/topic-sentences.pdf', name: 'topic-sentences-guide.pdf' }], createdAt: ago(0.4) },
-    ]);
-    await db.insert(notifications).values({ userId: sita.id, title: 'Your helper has delivered 📬', body: 'Review the delivery, then approve it or request a revision.', href: `/dashboard/contracts/${c.id}`, createdAt: ago(0.4) });
+    const r = await insertRequest(
+      { student: 0, subject: 'Computer Science', level: 'undergraduate', helpType: 'coding', offerUsd: 40, postedDaysAgo: 0.4, deadlineDays: 4,
+        title: 'Help me understand recursion and memoisation in Python',
+        description: 'My dynamic-programming assignment asks for a memoised solution and I don’t understand how the recursion and the cache work together. I’d like someone to explain it with examples that aren’t from my assignment, then look at my own attempt and point out where I’m going wrong.' },
+      { status: 'quoted', preferredHelperId: aashish.id }
+    );
+    await insertOffer(r, 'countered', 0.15);
+    await db.insert(quotes).values({ requestId: r.id, author: 'team', amount: price(60, AUD), turnaroundDays: 3, note: OFFER_NOTES[0], createdAt: ago(0.1) });
+    await db.insert(notifications).values({ userId: olivia.id, title: 'We replied to your offer', body: `For “${r.title}”. Accept our quote to get started, or make a counter-offer.`, href: `/dashboard/requests/${r.id}`, createdAt: ago(0.1) });
   }
 
-  await db.insert(notifications).values([
-    { userId: sita.id, title: 'New offer on “Help me understand Laplace transforms…”', body: 'Dr. Prakash Adhikari offered a price with delivery in 2 day(s).', href: '/dashboard/requests', createdAt: ago(0.05) },
-    { userId: prakash.id, title: 'You received a 5★ review', body: 'Explained everything so clearly…', href: `/experts/${prakash.id}`, createdAt: ago(1) },
-  ]);
-  await db.insert(inquiries).values({ name: 'Bishal K.', email: 'bishal@example.com', topic: 'helper', message: 'Hi, I have an MSc in Statistics. How long does verification usually take?' });
+  // 2) Active engagement with Aashish, agreed after one counter-offer.
+  {
+    const r = await insertRequest(
+      { student: 0, subject: 'Computer Science', level: 'undergraduate', helpType: 'coding', offerUsd: 35, postedDaysAgo: 3, deadlineDays: 2,
+        title: 'Code review: exceptions and OOP in my Java bank-account project',
+        description: 'My classes work but my lecturer said my exception handling is poor and my design isn’t really object-oriented. I want a code review session where someone explains what to improve and why, so I can refactor it myself.' },
+      { status: 'agreed', counterCount: 1, agreedAmount: price(55, AUD) }
+    );
+    await insertOffer(r, 'countered', 2.8);
+    await db.insert(quotes).values([
+      { requestId: r.id, author: 'team', amount: price(60, AUD), turnaroundDays: 3, note: OFFER_NOTES[1], status: 'countered', createdAt: ago(2.8), respondedAt: ago(2.6) },
+      { requestId: r.id, author: 'student', amount: price(50, AUD), turnaroundDays: 3, note: 'Could we do it for a bit less? One session is enough.', status: 'countered', createdAt: ago(2.6), respondedAt: ago(2.4) },
+    ]);
+    const [q] = await db.insert(quotes).values({ requestId: r.id, author: 'team', amount: price(55, AUD), turnaroundDays: 3, note: 'One live code-review session plus written notes on exception handling.', status: 'accepted', createdAt: ago(2.4), respondedAt: ago(2.2) }).returning();
+    const [c] = await db.insert(contracts).values({
+      number: 'SB-DEMO-2001', requestId: r.id, quoteId: q.id, studentId: olivia.id, helperId: aashish.id, amount: price(55, AUD), currency: AUD,
+      status: 'active', dueAt: ahead(1.2), assignedAt: ago(2), createdAt: ago(2.2), updatedAt: ago(0.2),
+    }).returning();
+    await db.insert(messages).values([
+      { contractId: c.id, kind: 'system', body: 'Price agreed. Our team is assigning the best-matched tutor — you’ll be notified when they join.', createdAt: ago(2.2) },
+      { contractId: c.id, kind: 'system', body: 'Aashish Shrestha has been assigned as your tutor and can see this conversation.', createdAt: ago(2) },
+      { contractId: c.id, senderId: aashish.id, body: 'Hi Olivia! Could you share your repo or zip and the feedback your lecturer gave? Would Thursday 7 pm Sydney time work for a screen-share?', createdAt: ago(1.9) },
+      { contractId: c.id, senderId: olivia.id, body: 'Hi! Here’s the zip. The comment was “catching Exception everywhere hides bugs”. Thursday 7 pm is perfect.', attachments: [{ url: 'https://example.com/bank-account-project.zip', name: 'bank-account-project.zip' }], createdAt: ago(1.8) },
+      { contractId: c.id, senderId: aashish.id, body: 'Thanks! I’ve read through it. We’ll look at custom exceptions (like InsufficientFundsException), when to catch vs. throw, and how to move the balance logic into the Account class. See you Thursday.', createdAt: ago(0.2) },
+    ]);
+  }
 
-  console.log('\n✅ Seed complete. Log in with student@demo.test / helper@demo.test (password: password123)');
+  // 3) Work shared by Rohan, waiting for Olivia to mark complete.
+  {
+    const r = await insertRequest(
+      { student: 0, subject: 'English & Writing', level: 'undergraduate', helpType: 'essay', offerUsd: 35, postedDaysAgo: 5, deadlineDays: 1,
+        title: 'Feedback on my argumentative essay structure (1,500 words)',
+        description: 'I want feedback on whether my thesis is clear, whether my paragraphs follow logically, and if my Harvard referencing is correct. Please comment — don’t rewrite.' },
+      { status: 'agreed', agreedAmount: price(35, AUD) }
+    );
+    const [q] = await insertOffer(r, 'accepted', 4.6); // the team accepted Olivia's offer
+    const [c] = await db.insert(contracts).values({
+      number: 'SB-DEMO-2002', requestId: r.id, quoteId: q.id, studentId: olivia.id, helperId: rohan.id, amount: r.offerAmount, currency: AUD,
+      status: 'delivered', dueAt: ahead(0.5), assignedAt: ago(4.4), deliveredAt: ago(0.4), createdAt: ago(4.6), updatedAt: ago(0.4),
+    }).returning();
+    await db.insert(messages).values([
+      { contractId: c.id, kind: 'system', body: 'Rohan Karki has been assigned as your tutor and can see this conversation.', createdAt: ago(4.4) },
+      { contractId: c.id, senderId: olivia.id, body: 'Here’s my draft. Please focus on structure first!', attachments: [{ url: 'https://example.com/essay-draft.docx', name: 'essay-draft.docx' }], createdAt: ago(4.3) },
+      { contractId: c.id, senderId: rohan.id, kind: 'delivery', body: 'Here are my comments on your draft, with an explanation for each one. Main points: (1) your thesis is strong but appears in paragraph 2 — consider moving it to the end of your intro; (2) paragraphs 3 and 4 make the same argument; (3) four Harvard citations are missing page numbers. I’ve also added a one-page guide on topic sentences.', attachments: [{ url: 'https://example.com/essay-comments.docx', name: 'essay-comments.docx' }, { url: 'https://example.com/topic-sentences.pdf', name: 'topic-sentences-guide.pdf' }], createdAt: ago(0.4) },
+    ]);
+    await db.insert(notifications).values({ userId: olivia.id, title: 'Your tutor has shared their work 📬', body: 'Review it, then mark the job complete or ask for a follow-up.', href: `/dashboard/contracts/${c.id}`, createdAt: ago(0.4) });
+  }
+
+  // 4) Just agreed, waiting for the team to assign a tutor (shows in the admin queue).
+  {
+    const r = await insertRequest(
+      { student: 0, subject: 'Statistics', level: 'undergraduate', helpType: 'problem_set', offerUsd: 40, postedDaysAgo: 1, deadlineDays: 6,
+        title: 'Live tutoring: hypothesis testing and p-values',
+        description: 'I understand the formulas but not when to use a t-test vs a z-test, or how to interpret p-values properly. Looking for one or two video sessions with practice problems.' },
+      { status: 'agreed', agreedAmount: price(45, AUD) }
+    );
+    await insertOffer(r, 'countered', 0.8);
+    const [q] = await db.insert(quotes).values({ requestId: r.id, author: 'team', amount: price(45, AUD), turnaroundDays: 5, note: 'Two 45-minute live sessions with practice problems.', status: 'accepted', createdAt: ago(0.8), respondedAt: ago(0.3) }).returning();
+    const [c] = await db.insert(contracts).values({
+      number: 'SB-DEMO-2003', requestId: r.id, quoteId: q.id, studentId: olivia.id, amount: price(45, AUD), currency: AUD, dueAt: ahead(4.7), createdAt: ago(0.3), updatedAt: ago(0.3),
+    }).returning();
+    await db.insert(messages).values({ contractId: c.id, kind: 'system', body: 'Price agreed. Our team is assigning the best-matched tutor — you’ll be notified when they join.', createdAt: ago(0.3) });
+  }
+
+  await db.insert(notifications).values({ userId: aashish.id, title: 'You received a 5★ review', body: 'Explained everything so clearly…', href: `/experts/${aashish.id}`, createdAt: ago(1) });
+
+  console.log('Solved problems, ratings & comments…');
+  const tutorByKey = { aashish: tutorRows[0], sneha: tutorRows[1], rohan: tutorRows[2] } as const;
+  for (const [i, sp] of SOLVED_PROBLEMS.entries()) {
+    const when = ago(40 - i * 6);
+    const [row] = await db.insert(solvedProblems).values({
+      slug: sp.slug, title: sp.title, category: sp.category, subjectId: subjectId(sp.subject), level: sp.level ?? 'undergraduate',
+      summary: sp.summary, problem: sp.problem, solution: sp.solution, tutorId: tutorByKey[sp.tutor].id,
+      isPublished: sp.published !== false, publishedAt: sp.published === false ? null : when, createdAt: when, updatedAt: when,
+    }).returning();
+    if (sp.ratings.length) {
+      await db.insert(problemRatings).values(sp.ratings.map((rating, j) => ({ problemId: row.id, userId: studentRows[(i + j) % studentRows.length].id, rating, createdAt: ago(30 - i * 4 - j) })));
+    }
+    for (const [j, cm] of sp.comments.entries()) {
+      const author = cm.by === 'tutor' ? tutorByKey[sp.tutor] : studentRows[cm.by];
+      await db.insert(problemComments).values({ problemId: row.id, userId: author.id, body: cm.body, createdAt: ago(28 - i * 4 - j * 0.5) });
+    }
+  }
+  await db.execute(sql`
+    update solved_problems p set
+      rating_avg = coalesce((select avg(r.rating) from problem_ratings r where r.problem_id = p.id), 0),
+      rating_count = (select count(*) from problem_ratings r where r.problem_id = p.id),
+      comment_count = (select count(*) from problem_comments c where c.problem_id = p.id and not c.is_hidden)`);
+  await db.insert(inquiries).values({ name: 'Bishal K.', email: 'bishal@example.com', topic: 'careers', message: 'Hi, I have an MSc in Statistics and five years of teaching experience. How can I join your tutor team?' });
+
+  console.log('\n✅ Seed complete. Outside production, use the demo buttons on /login (student@demo.test, helper@demo.test).');
 }
 
 main()

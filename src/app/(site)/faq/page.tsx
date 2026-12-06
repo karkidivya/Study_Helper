@@ -5,10 +5,10 @@ import { Faq, FAQS } from '@/components/site/faq';
 export const metadata: Metadata = { title: 'Help & FAQ' };
 
 const MORE: [string, string][] = [
-  ['Can I talk to a helper before hiring?', 'Each offer includes the helper’s approach and timeline. Once you hire, the private workspace opens for chat and file sharing. Keep all communication on the platform — it’s what protects you in a dispute.'],
-  ['Can I cancel after hiring?', 'If you haven’t paid yet, you can cancel and choose another offer. After payment, talk to your helper first; if you can’t resolve it, open a dispute and our team will decide on a fair refund.'],
-  ['Is my information private?', 'Your full name and contact details are never shown to helpers before you hire. Attachments on requests are visible only to verified helpers.'],
-  ['How do helpers receive payouts?', 'Once a delivery is approved, the payout is sent to the helper’s eSewa/Khalti number within 2 working days.'],
+  ['Can I talk to my tutor before agreeing a price?', 'Your quote comes from our team, with a note on how we’d approach your request. Once you accept, your private workspace opens and your tutor joins as soon as they’re assigned. You can share notes and files straight away.'],
+  ['Can I cancel?', 'Yes — while your request is still being priced you can cancel at any time, and nothing is owed. After a price is agreed, message us in the workspace or open a dispute if something has gone wrong.'],
+  ['Is my information private?', 'Requests are never public. Only our team and the tutor assigned to you can see your request, files and messages.'],
+  ['Do you write assignments or essays for submission?', 'No. We teach, explain and give feedback so you can complete your own work. Requests to complete assessed work are declined — see our Academic Integrity Policy.'],
 ];
 
 export default function FaqPage() {

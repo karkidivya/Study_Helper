@@ -7,18 +7,19 @@ const COLS = [
   {
     title: 'For students',
     links: [
-      ['Post a request', '/post'],
-      ['Find experts', '/experts'],
-      ['Browse subjects', '/subjects'],
+      ['Get help with a problem', '/post'],
+      ['Solved problems', '/solved'],
+      ['Our tutors', '/experts'],
+      ['Subjects', '/subjects'],
+      ['Pricing', '/pricing'],
       ['How it works', '/how-it-works'],
     ],
   },
   {
-    title: 'For helpers',
+    title: 'Tutors',
     links: [
-      ['Become a helper', '/become-a-helper'],
-      ['Browse open requests', '/requests'],
-      ['Helper dashboard', '/dashboard'],
+      ['Join our team', '/careers'],
+      ['Tutor sign-in', '/login'],
     ],
   },
   {
@@ -40,11 +41,11 @@ export function Footer() {
         <div className="space-y-4">
           <Logo light />
           <p className="max-w-xs text-sm leading-relaxed text-primary-foreground/70">
-            Connecting students with verified subject experts for tutoring, explanations, feedback and guidance —
-            with payments held safely until you're satisfied.
+            Specialist tutors for university students in Nepal, Australia, New Zealand, the UK, Europe and the US —
+            explanations, live tutoring and feedback, at a price you agree to.
           </p>
           <p className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1.5 text-xs">
-            <ShieldCheck className="h-3.5 w-3.5 text-accent" /> Escrow-protected payments via eSewa & Khalti
+            <ShieldCheck className="h-3.5 w-3.5 text-accent" /> Learning support only — see our integrity policy
           </p>
         </div>
         {COLS.map((c) => (
